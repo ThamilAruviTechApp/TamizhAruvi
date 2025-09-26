@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://10.10.46.163:3000';
+const API_BASE_URL = 'https://tamizh-aruvi.vercel.app';
 
 type MqttStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
