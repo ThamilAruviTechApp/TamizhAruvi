@@ -10,7 +10,7 @@ export interface UseDebouncedPublishOptions {
 export const useDebouncedPublish = (options: UseDebouncedPublishOptions = {}) => {
   const { delay = 300, qos = 1, retain = false } = options;
   const { publish, isConnected } = useMqtt();
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPublishRef = useRef<{
     topic: string;
     payload: string | object;
