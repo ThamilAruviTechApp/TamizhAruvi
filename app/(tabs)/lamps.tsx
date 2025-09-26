@@ -1,4 +1,5 @@
 import { LampButton } from '@/src/components/LampButton';
+import { useConnection } from '@/src/context/ConnectionContext';
 import { publish } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
@@ -15,7 +16,7 @@ interface LampState {
 }
 
 export default function OilLampsScreen() {
-  const isConnected = true;
+  const { isConnected } = useConnection();
   
   const [lamps, setLamps] = useState<LampState[]>([
     { id: 1, isOn: false, isPending: false },

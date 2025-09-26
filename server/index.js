@@ -59,6 +59,8 @@ app.post('/publish', (req, res) => {
     return res.status(500).send({ message: 'MQTT client is not connected' });
   }
 
+  console.log(`Trying to publish to ${topic}: ${message}`);
+
   client.publish(topic, message, (err) => {
     if (err) {
       console.error(`Failed to publish to ${topic}:`, err);

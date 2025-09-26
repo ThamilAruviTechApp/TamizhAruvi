@@ -1,5 +1,6 @@
 import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
+import { useConnection } from '@/src/context/ConnectionContext';
 import { publish } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
@@ -25,7 +26,7 @@ const LED_PATTERNS: Pattern[] = [
 ];
 
 export default function BackstageScreen() {
-  const isConnected = true;
+  const { isConnected } = useConnection();
   
   const [ledState, setLedState] = useState<BackstageLEDState>({
     isOn: false,

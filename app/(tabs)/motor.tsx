@@ -1,4 +1,5 @@
 import { MotorControls } from '@/src/components/MotorControls';
+import { useConnection } from '@/src/context/ConnectionContext';
 import { publish } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
@@ -15,7 +16,7 @@ interface MotorState {
 }
 
 export default function MotorScreen() {
-  const isConnected = true;
+  const { isConnected } = useConnection();
 
   const [motorState, setMotorState] = useState<MotorState>({
     speed: 0,

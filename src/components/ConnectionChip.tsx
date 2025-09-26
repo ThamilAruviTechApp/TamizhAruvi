@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Theme } from '../utils/theme';
-import { ConnectionStatus } from '../services/mqttService';
+
+type ConnectionStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
 interface ConnectionChipProps {
   status: ConnectionStatus;
@@ -14,30 +15,35 @@ export const ConnectionChip: React.FC<ConnectionChipProps> = ({ status, style })
       case 'connected':
         return {
           backgroundColor: Theme.colors.connected,
+          indicatorColor: Theme.colors.white,
           text: 'Connected',
           textColor: Theme.colors.white,
         };
       case 'connecting':
         return {
           backgroundColor: Theme.colors.connecting,
+          indicatorColor: Theme.colors.white,
           text: 'Connecting...',
           textColor: Theme.colors.white,
         };
       case 'disconnected':
         return {
           backgroundColor: Theme.colors.textSecondary,
+          indicatorColor: Theme.colors.white,
           text: 'Disconnected',
           textColor: Theme.colors.white,
         };
       case 'error':
         return {
-          backgroundColor: Theme.colors.disconnected,
+          backgroundColor: Theme.colors.error,
+          indicatorColor: Theme.colors.white,
           text: 'Error',
           textColor: Theme.colors.white,
         };
       default:
         return {
           backgroundColor: Theme.colors.textSecondary,
+          indicatorColor: Theme.colors.white,
           text: 'Unknown',
           textColor: Theme.colors.white,
         };
@@ -48,7 +54,7 @@ export const ConnectionChip: React.FC<ConnectionChipProps> = ({ status, style })
 
   return (
     <View style={[styles.container, { backgroundColor: config.backgroundColor }, style]}>
-      <View style={styles.indicator} />
+      <View style={[styles.indicator, { backgroundColor: config.indicatorColor }]} />
       <Text style={[styles.text, { color: config.textColor }]}>{config.text}</Text>
     </View>
   );
@@ -60,15 +66,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Theme.spacing.sm,
     paddingVertical: Theme.spacing.xs,
-    borderRadius: Theme.borderRadius.lg,
+    borderRadius: Theme.borderRadius.full,
     ...Theme.shadows.sm,
   },
   indicator: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: Theme.colors.white,
-    marginRight: Theme.spacing.xs,
+    marginRight: Theme.spacing.sm,
   },
   text: {
     fontSize: Theme.fonts.size.sm,

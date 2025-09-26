@@ -1,5 +1,6 @@
 import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
+import { useConnection } from '@/src/context/ConnectionContext';
 import { publish } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
@@ -26,7 +27,7 @@ const PHOTO_PATTERNS: Pattern[] = [
 ];
 
 export default function PhotoBoothScreen() {
-  const isConnected = true;
+  const { isConnected } = useConnection();
   
   const [photoBoothState, setPhotoBoothState] = useState<PhotoBoothState>({
     isOn: false,
@@ -51,12 +52,6 @@ export default function PhotoBoothScreen() {
     if (!isUIEnabled(isConnected)) return;
     setPhotoBoothState(prev => ({ ...prev, pattern }));
     publish(MqttTopics.PHOTOBOOTH.PATTERN, pattern);
-  };
-
-  const handleSyncToggle = (value: boolean) => {
-    if (!isUIEnabled(isConnected)) return;
-    setPhotoBoothState(prev => ({ ...prev, syncWithBackstage: value }));
-    publish(MqttTopics.PHOTOBOOTH.SYNC, value ? 'ON' : 'OFF');
   };
 
   const handleReset = () => {
@@ -97,23 +92,11 @@ export default function PhotoBoothScreen() {
             />
           </View>
 
-          <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Brightness</Text>
+          <View style={styles.sliderControlRow}>
             <BrightnessSlider
               brightness={photoBoothState.brightness}
               onBrightnessChange={handleBrightnessChange}
               disabled={!isUIEnabled(isConnected) || !photoBoothState.isOn}
-            />
-          </View>
-
-          <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Sync with Backstage</Text>
-            <Switch
-              value={photoBoothState.syncWithBackstage}
-              onValueChange={handleSyncToggle}
-              trackColor={{ false: Theme.colors.gray, true: Theme.colors.secondary }}
-              thumbColor={Theme.colors.white}
-              disabled={!isUIEnabled(isConnected)}
             />
           </View>
         </View>
@@ -218,6 +201,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: Theme.spacing.sm,
+  },
+  sliderControlRow: {
+    alignItems: 'stretch',
     marginBottom: Theme.spacing.sm,
   },
   controlLabel: {
