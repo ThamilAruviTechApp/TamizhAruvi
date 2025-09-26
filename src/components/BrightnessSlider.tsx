@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, PanResponder, Platform } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { PanResponder, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useDebouncedPublish } from '../hooks/useDebouncedPublish';
 import { Theme } from '../utils/theme';
 
 interface BrightnessSliderProps {
@@ -11,6 +12,9 @@ interface BrightnessSliderProps {
   step?: number;
   style?: any;
   disabled?: boolean;
+  mqttTopic?: string; // MQTT topic to publish brightness values
+  powerTopic?: string; // MQTT topic to publish power state (ON/OFF)
+  enableMqtt?: boolean; // Whether to enable MQTT publishing
 }
 
 export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
@@ -22,16 +26,38 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
   step = 1,
   style,
   disabled = false,
+  mqttTopic = 'backstage/brightness',
+  powerTopic = 'backstage/power',
+  enableMqtt = true,
 }) => {
-  const [displayValue, setDisplayValue] = useState(value);
+  const [displayValue, setDisplayValue] = useState(isNaN(value) ? min : value);
   const [sliderWidth, setSliderWidth] = useState(200);
   const [isSliding, setIsSliding] = useState(false);
+  
+  // MQTT publishing with debouncing
+  const { debouncedPublish } = useDebouncedPublish({ delay: 300 });
 
   useEffect(() => {
-    if (!isSliding) {
+    if (!isSliding && !isNaN(value)) {
       setDisplayValue(value);
     }
   }, [value, isSliding]);
+
+  // Helper function to publish brightness value via MQTT
+  const publishBrightness = (brightnessValue: number) => {
+    if (!enableMqtt) return;
+    
+    try {
+      // Publish brightness as raw value
+      debouncedPublish(mqttTopic, brightnessValue.toString());
+      
+      // Also publish power state based on brightness
+      const powerState = brightnessValue > 0 ? 'ON' : 'OFF';
+      debouncedPublish(powerTopic, powerState);
+    } catch (error) {
+      console.error('Failed to publish brightness via MQTT:', error);
+    }
+  };
 
   const percentage = ((displayValue - min) / (max - min)) * 100;
 
@@ -80,10 +106,12 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
       const newValue = min + (newPercentage / 100) * (max - min);
       const roundedValue = Math.round(newValue / step) * step;
       setDisplayValue(roundedValue);
+      onValueChange(roundedValue);
     },
     onPanResponderRelease: () => {
       setIsSliding(false);
       onValueChange(displayValue);
+      publishBrightness(displayValue);
     },
   });
 
@@ -100,6 +128,7 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
     const newValue = Math.max(min, Math.min(max, displayValue + delta));
     setDisplayValue(newValue);
     onValueChange(newValue);
+    publishBrightness(newValue);
   };
 
   const handleTrackPress = (evt: any) => {
@@ -111,6 +140,7 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
     const roundedValue = Math.round(newValue / step) * step;
     setDisplayValue(roundedValue);
     onValueChange(roundedValue);
+    publishBrightness(roundedValue);
   };
 
   return (
