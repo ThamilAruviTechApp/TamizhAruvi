@@ -86,9 +86,16 @@ export default function HomeScreen() {
         </View>
 
         {/* Connection Status */}
-        <View style={styles.card}>
-          <View style={styles.connectionStatus}>
+        <View style={styles.statusCard}>
+          <View style={styles.statusHeader}>
+            <View>
+              <Text style={styles.statusTitle}>System Status</Text>
+              <Text style={styles.statusSubtitle}>Real-time connection monitoring</Text>
+            </View>
             <View style={[styles.statusIndicator, { backgroundColor: getConnectionStatusColor() }]} />
+          </View>
+          
+          <View style={styles.connectionStatus}>
             <Text style={[styles.connectionText, { color: getConnectionStatusColor() }]}>
               {connectionStatus.toUpperCase()}
             </Text>
@@ -114,36 +121,61 @@ export default function HomeScreen() {
 
         {/* Quick Actions */}
         <View style={styles.quickActions}>
-          <Text style={styles.sectionTitle}>Quick Actions</Text>
-          <View style={styles.card}>
-            <TouchableOpacity style={styles.quickActionItem} onPress={handleEmergencyStop}>
-              <Text style={styles.quickActionIcon}>🛑</Text>
-              <Text style={styles.quickActionText}>Emergency Stop</Text>
-            </TouchableOpacity>
+          <Text style={styles.sectionTitle}>Device Controls</Text>
+          
+          <View style={styles.actionGrid}>
+            <Link href="/lamps" asChild>
+              <TouchableOpacity style={styles.actionCard}>
+                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.warning }]}>
+                  <Text style={styles.actionEmoji}>�</Text>
+                </View>
+                <Text style={styles.actionTitle}>Oil Lamps</Text>
+                <Text style={styles.actionDescription}>Control traditional lighting</Text>
+              </TouchableOpacity>
+            </Link>
+
+            <Link href="/backstage" asChild>
+              <TouchableOpacity style={styles.actionCard}>
+                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.info }]}>
+                  <Text style={styles.actionEmoji}>🌈</Text>
+                </View>
+                <Text style={styles.actionTitle}>Backstage LEDs</Text>
+                <Text style={styles.actionDescription}>Stage lighting effects</Text>
+              </TouchableOpacity>
+            </Link>
+
+            <Link href="/motor" asChild>
+              <TouchableOpacity style={styles.actionCard}>
+                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.secondary }]}>
+                  <Text style={styles.actionEmoji}>⚙️</Text>
+                </View>
+                <Text style={styles.actionTitle}>Launch Motor</Text>
+                <Text style={styles.actionDescription}>Book launch mechanism</Text>
+              </TouchableOpacity>
+            </Link>
+
+            <Link href="/photobooth" asChild>
+              <TouchableOpacity style={styles.actionCard}>
+                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.accent }]}>
+                  <Text style={styles.actionEmoji}>�</Text>
+                </View>
+                <Text style={styles.actionTitle}>Photo Booth</Text>
+                <Text style={styles.actionDescription}>Perfect lighting setup</Text>
+              </TouchableOpacity>
+            </Link>
           </View>
         </View>
 
-        {/* Navigation Links */}
-        <View style={styles.navLinks}>
-          <Text style={styles.sectionTitle}>Controls</Text>
-          <View style={styles.card}>
-            <Link href="/photobooth" style={styles.navLink}>
-              <Text style={styles.navLinkText}>📸 Photobooth</Text>
-            </Link>
-            <View style={styles.separator} />
-            <Link href="/lamps" style={styles.navLink}>
-              <Text style={styles.navLinkText}>💡 Lamps</Text>
-            </Link>
-            <View style={styles.separator} />
-            <Link href="/motor" style={styles.navLink}>
-              <Text style={styles.navLinkText}>🔩 Motor</Text>
-            </Link>
-            <View style={styles.separator} />
-            <Link href="/backstage" style={styles.navLink}>
-              <Text style={styles.navLinkText}>🎭 Backstage</Text>
-            </Link>
-          </View>
-        </View>
+        {/* Emergency Stop */}
+        <TouchableOpacity 
+          style={styles.emergencyButton}
+          onPress={handleEmergencyStop}
+        >
+          <Text style={styles.emergencyText}>EMERGENCY STOP</Text>
+          <Text style={styles.emergencySubtext}>Stops all devices immediately</Text>
+        </TouchableOpacity>
+
+
       </ScrollView>
     </SafeAreaView>
   );
@@ -156,45 +188,71 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Theme.spacing.md,
+    paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
   },
   header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Theme.spacing.lg,
+    marginBottom: Theme.spacing.xl,
+    paddingTop: Theme.spacing.md,
   },
   title: {
-    fontSize: Theme.fonts.size.xl,
+    fontSize: Theme.fonts.size.display,
     fontWeight: Theme.fonts.weight.bold,
-    color: Theme.colors.text,
-    fontFamily: Theme.fonts.family.bold,
+    fontFamily: Theme.fonts.family.regular,
+    color: Theme.colors.primary,
+    textAlign: 'center',
+    marginBottom: Theme.spacing.xs,
   },
   subtitle: {
+    fontSize: Theme.fonts.size.xl,
+    fontFamily: Theme.fonts.family.regular,
+    color: Theme.colors.textSecondary,
+    textAlign: 'center',
+  },
+  statusCard: {
+    ...Theme.card.elevated,
+    marginBottom: Theme.spacing.xl,
+  },
+  statusHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: Theme.spacing.md,
+  },
+  statusTitle: {
+    fontSize: Theme.fonts.size.lg,
+    fontWeight: Theme.fonts.weight.semibold,
+    fontFamily: Theme.fonts.family.regular,
+    color: Theme.colors.text,
+    marginBottom: Theme.spacing.xs,
+  },
+  statusSubtitle: {
     fontSize: Theme.fonts.size.sm,
     fontFamily: Theme.fonts.family.regular,
     color: Theme.colors.textSecondary,
   },
   settingsButton: {
     padding: Theme.spacing.sm,
+    borderRadius: Theme.borderRadius.md,
+    backgroundColor: Theme.colors.surfaceSecondary,
   },
   settingsIcon: {
-    fontSize: Theme.fonts.size.xl,
+    fontSize: 20,
   },
   connectionStatus: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: Theme.spacing.md,
+    marginBottom: Theme.spacing.md,
   },
   statusIndicator: {
     width: 12,
     height: 12,
-    borderRadius: 6,
+    borderRadius: Theme.borderRadius.full,
     marginRight: Theme.spacing.sm,
   },
   connectionText: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.bold,
+    fontSize: Theme.fonts.size.md,
+    fontWeight: Theme.fonts.weight.medium,
     fontFamily: Theme.fonts.family.regular,
   },
   buttonContainer: {
@@ -215,47 +273,98 @@ const styles = StyleSheet.create({
     fontFamily: Theme.fonts.family.regular,
   },
   quickActions: {
-    marginTop: Theme.spacing.lg,
+    marginBottom: Theme.spacing.xl,
   },
   sectionTitle: {
-    fontSize: Theme.fonts.size.lg,
+    fontSize: Theme.fonts.size['2xl'],
     fontWeight: Theme.fonts.weight.semibold,
-    color: Theme.colors.text,
-    marginBottom: Theme.spacing.sm,
     fontFamily: Theme.fonts.family.semibold,
+    color: Theme.colors.text,
+    marginBottom: Theme.spacing.lg,
   },
-  card: {
+  actionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: Theme.spacing.md,
+  },
+  actionCard: {
+    width: '47%',
     backgroundColor: Theme.colors.surface,
     borderRadius: Theme.borderRadius.lg,
-    padding: Theme.spacing.md,
+    padding: Theme.spacing.lg,
+    alignItems: 'center',
+    ...Theme.shadows.md,
+  },
+  actionIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: Theme.borderRadius.lg,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: Theme.spacing.md,
+  },
+  actionEmoji: {
+    fontSize: 24,
+  },
+  actionTitle: {
+    fontSize: Theme.fonts.size.md,
+    fontWeight: Theme.fonts.weight.semibold,
+    fontFamily: Theme.fonts.family.semibold,
+    color: Theme.colors.text,
+    textAlign: 'center',
+    marginBottom: Theme.spacing.xs,
+  },
+  actionDescription: {
+    fontSize: Theme.fonts.size.sm,
+    fontFamily: Theme.fonts.family.regular,
+    color: Theme.colors.textSecondary,
+    textAlign: 'center',
+  },
+  testButton: {
+    backgroundColor: Theme.colors.info,
+    borderRadius: Theme.borderRadius.lg,
+    padding: Theme.spacing.lg,
+    alignItems: 'center',
+    ...Theme.shadows.md,
+    marginBottom: Theme.spacing.lg,
+  },
+  testText: {
+    fontSize: Theme.fonts.size.md,
+    fontWeight: Theme.fonts.weight.semibold,
+    fontFamily: Theme.fonts.family.semibold,
+    color: Theme.colors.textInverse,
+    marginBottom: Theme.spacing.xs,
+  },
+  testSubtext: {
+    fontSize: Theme.fonts.size.sm,
+    fontFamily: Theme.fonts.family.regular,
+    color: Theme.colors.textInverse,
+    opacity: 0.9,
+  },
+  emergencyButton: {
+    backgroundColor: Theme.colors.error,
+    borderRadius: Theme.borderRadius.lg,
+    padding: Theme.spacing.lg,
+    alignItems: 'center',
     ...Theme.shadows.lg,
   },
-  quickActionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  emergencyIcon: {
+    fontSize: 32,
+    marginBottom: Theme.spacing.sm,
   },
-  quickActionIcon: {
+  emergencyText: {
     fontSize: Theme.fonts.size.lg,
-    marginRight: Theme.spacing.md,
+    fontWeight: Theme.fonts.weight.bold,
+    fontFamily: Theme.fonts.family.bold,
+    color: Theme.colors.textInverse,
+    letterSpacing: Theme.fonts.letterSpacing.wide,
+    marginBottom: Theme.spacing.xs,
   },
-  quickActionText: {
-    fontSize: Theme.fonts.size.md,
-    color: Theme.colors.text,
+  emergencySubtext: {
+    fontSize: Theme.fonts.size.sm,
     fontFamily: Theme.fonts.family.regular,
-  },
-  navLinks: {
-    marginTop: Theme.spacing.lg,
-  },
-  navLink: {
-    paddingVertical: Theme.spacing.md,
-  },
-  navLinkText: {
-    fontSize: Theme.fonts.size.md,
-    color: Theme.colors.primary,
-    fontFamily: Theme.fonts.family.semibold,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: Theme.colors.border,
+    color: Theme.colors.textInverse,
+    opacity: 0.9,
   },
 });

@@ -73,8 +73,7 @@ export default function BackstageScreen() {
               disabled={!isUIEnabled(isConnected)}
             />
           </View>
-          <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Brightness</Text>
+          <View style={styles.sliderControlRow}>
             <BrightnessSlider
               brightness={ledState.brightness}
               onBrightnessChange={handleBrightnessChange}
@@ -164,6 +163,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: Theme.spacing.sm,
+  },
+  sliderControlRow: {
+    alignItems: 'stretch',
     marginBottom: Theme.spacing.sm,
   },
   controlLabel: {
