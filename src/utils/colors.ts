@@ -24,6 +24,7 @@ export const Colors = {
   // Basic colors
   white: '#FFFFFF',
   black: '#000000',
+  gray: '#6B7280', // Added gray
   
   // Text colors
   text: '#111827',           // Gray-900 - Primary text
@@ -39,6 +40,7 @@ export const Colors = {
   success: '#10B981',        // Emerald-500
   warning: '#F59E0B',        // Amber-500
   error: '#EF4444',          // Red-500
+  danger: '#EF4444',         // Red-500 (alias for error)
   info: '#3B82F6',           // Blue-500
   
   // Device state colors

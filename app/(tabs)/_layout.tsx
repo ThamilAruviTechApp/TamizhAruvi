@@ -1,5 +1,4 @@
 import { ConnectionChip } from '@/src/components/ConnectionChip';
-import { useMqtt } from '@/src/hooks/useMqtt';
 import { Theme } from '@/src/utils/theme';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { Tabs } from 'expo-router';
@@ -16,7 +15,7 @@ function TabBarIcon(props: {
 }
 
 export default function TabLayout() {
-  const { connectionStatus } = useMqtt();
+  const connectionStatus = 'connected'; // Simple static status
 
   return (
     <SafeAreaView 

@@ -1,11 +1,10 @@
 import { LampButton } from '@/src/components/LampButton';
-import { useDebouncedPublish } from '@/src/hooks/useDebouncedPublish';
-import { useMqtt } from '@/src/hooks/useMqtt';
-import { isUIEnabled, shouldUseMqtt } from '@/src/utils/devConfig';
+import { publish } from '@/src/services/api';
+import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
 import { MqttTopics } from '@/src/utils/topics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -16,8 +15,7 @@ interface LampState {
 }
 
 export default function OilLampsScreen() {
-  const { isConnected, lastMessage } = useMqtt();
-  const { debouncedPublish } = useDebouncedPublish({ delay: 200 });
+  const isConnected = true;
   
   const [lamps, setLamps] = useState<LampState[]>([
     { id: 1, isOn: false, isPending: false },
@@ -27,98 +25,25 @@ export default function OilLampsScreen() {
     { id: 5, isOn: false, isPending: false },
   ]);
 
-  // Listen for lamp state updates
-  useEffect(() => {
-    if (lastMessage) {
-      try {
-        const data = JSON.parse(lastMessage.payload);
-        
-        // Handle individual lamp updates
-        if (lastMessage.topic.includes('/lamps/') && data.id) {
-          const lampId = parseInt(data.id);
-          setLamps(prev => prev.map(lamp => 
-            lamp.id === lampId 
-              ? { ...lamp, isOn: data.state === 'on', isPending: false }
-              : lamp
-          ));
-        }
-        
-        // Handle all lamps update
-        if (lastMessage.topic.includes('/lamps/all')) {
-          const newState = data.state === 'on';
-          setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: newState, isPending: false })));
-        }
-      } catch (error) {
-        console.error('Error parsing lamp message:', error);
-      }
-    }
-  }, [lastMessage]);
-
-  const handleLampToggle = async (id: number) => {
+  const handleLampToggle = (id: number) => {
     if (!isUIEnabled(isConnected)) return;
 
-    // Set pending state
-    setLamps(prev => prev.map(lamp => 
-      lamp.id === id ? { ...lamp, isPending: true } : lamp
-    ));
-
-    const currentLamp = lamps.find(lamp => lamp.id === id);
-    const newState = !currentLamp?.isOn;
-
-    if (shouldUseMqtt(isConnected)) {
-      try {
-        await debouncedPublish(
-          MqttTopics.LAMPS.SET(id),
-          JSON.stringify({
-            id: id,
-            state: newState ? 'on' : 'off',
-            timestamp: Date.now()
-          })
-        );
-      } catch (error) {
-        console.error(`Failed to toggle lamp ${id}:`, error);
-        // Revert pending state on error
-        setLamps(prev => prev.map(lamp => 
-          lamp.id === id ? { ...lamp, isPending: false } : lamp
-        ));
+    let newStatus = '';
+    setLamps(prev => prev.map(lamp => {
+      if (lamp.id === id) {
+        newStatus = !lamp.isOn ? 'ON' : 'OFF';
+        return { ...lamp, isOn: !lamp.isOn };
       }
-    } else {
-      // Immediate update for development
-      setLamps(prev => prev.map(lamp => 
-        lamp.id === id ? { ...lamp, isOn: newState, isPending: false } : lamp
-      ));
-    }
+      return lamp;
+    }));
+    publish(MqttTopics.LAMPS.POWER(id), newStatus);
   };
 
-  const handleAllLampsToggle = async (turnOn: boolean) => {
+  const handleAllLampsToggle = (turnOn: boolean) => {
     if (!isUIEnabled(isConnected)) return;
 
-    // Set all lamps to pending
-    setLamps(prev => prev.map(lamp => ({ ...lamp, isPending: true })));
-
-    if (shouldUseMqtt(isConnected)) {
-      try {
-        await debouncedPublish(
-          MqttTopics.LAMPS.ALL_SET,
-          JSON.stringify({
-            state: turnOn ? 'on' : 'off',
-            timestamp: Date.now()
-          })
-        );
-      } catch (error) {
-        console.error('Failed to toggle all lamps:', error);
-        // Revert pending state on error
-        setLamps(prev => prev.map(lamp => ({ ...lamp, isPending: false })));
-      }
-    } else {
-      // Immediate update for development
-      setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: turnOn, isPending: false })));
-    }
-
-    // Clear pending state after a delay
-    setTimeout(() => {
-      setLamps(prev => prev.map(lamp => ({ ...lamp, isPending: false })));
-    }, 1000);
+    setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: turnOn })));
+    publish(MqttTopics.LAMPS.ALL_POWER, turnOn ? 'ON' : 'OFF');
   };
 
   return (
@@ -155,7 +80,7 @@ export default function OilLampsScreen() {
             <LampButton
               id={1}
               isOn={lamps[0].isOn}
-              onToggle={handleLampToggle}
+              onToggle={() => handleLampToggle(1)}
               isPending={lamps[0].isPending}
               size={90}
               style={styles.lampPosition}
@@ -163,7 +88,7 @@ export default function OilLampsScreen() {
             <LampButton
               id={2}
               isOn={lamps[1].isOn}
-              onToggle={handleLampToggle}
+              onToggle={() => handleLampToggle(2)}
               isPending={lamps[1].isPending}
               size={90}
               style={styles.lampPosition}
@@ -174,7 +99,7 @@ export default function OilLampsScreen() {
             <LampButton
               id={3}
               isOn={lamps[2].isOn}
-              onToggle={handleLampToggle}
+              onToggle={() => handleLampToggle(3)}
               isPending={lamps[2].isPending}
               size={90}
               style={styles.lampPosition}
@@ -182,7 +107,7 @@ export default function OilLampsScreen() {
             <LampButton
               id={5}
               isOn={lamps[4].isOn}
-              onToggle={handleLampToggle}
+              onToggle={() => handleLampToggle(5)}
               isPending={lamps[4].isPending}
               size={90}
               style={styles.lampPosition}
@@ -193,7 +118,7 @@ export default function OilLampsScreen() {
             <LampButton
               id={4}
               isOn={lamps[3].isOn}
-              onToggle={handleLampToggle}
+              onToggle={() => handleLampToggle(4)}
               isPending={lamps[3].isPending}
               size={90}
               style={styles.lampPosition}

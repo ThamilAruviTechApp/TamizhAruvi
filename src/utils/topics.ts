@@ -1,77 +1,40 @@
 /**
- * MQTT topic constants for TamizhAruvi Control Center
+ * MQTT Topics for TamizhAruvi Control Center
+ * Prefix: kirus-108lights/
  */
 export const MqttTopics = {
-  // Base topic prefix
-  BASE: 'control-center',
-  
-  // Oil Lamps (5 lamps)
+  // Photobooth Topics
+  PHOTOBOOTH: {
+    POWER: 'kirus-108lights/photobooth/power', // "ON" | "OFF"
+    BRIGHTNESS: 'kirus-108lights/photobooth/brightness', // "0" - "100"
+    PATTERN: 'kirus-108lights/photobooth/pattern', // "photo_solid", "photo_warm", etc.
+    SYNC: 'kirus-108lights/photobooth/sync', // "ON" | "OFF"
+  },
+
+  // Backstage LED Topics
+  BACKSTAGE: {
+    POWER: 'kirus-108lights/strip1', // "ON" | "OFF"
+    BRIGHTNESS: 'kirus-108lights/backstage/brightness', // "0" - "100"
+    PATTERN: 'kirus-108lights/backstage/pattern', // "solid", "pulse", etc.
+  },
+
+  // Oil Lamp Topics
   LAMPS: {
-    SET: (id: number) => `control-center/lamp/${id}/set`,
-    STATE: (id: number) => `control-center/lamp/${id}/state`,
-    ALL_SET: 'control-center/lamps/all/set',
-    STATUS: 'control-center/lamps/status',
+    // Topic for a single lamp, e.g., kirus-108lights/lamps/1/power
+    POWER: (lampId: number) => `kirus-108lights/lamps/${lampId}/power`, // "ON" | "OFF"
+    // Topic to control all lamps at once
+    ALL_POWER: 'kirus-108lights/lamps/all/power', // "ON" | "OFF"
   },
-  
-  // Backstage LEDs
-  BACKSTAGE_LEDS: {
-    BRIGHTNESS_SET: 'control-center/leds/backstage/brightness/set',
-    BRIGHTNESS_STATE: 'control-center/leds/backstage/brightness/state',
-    PATTERN_SET: 'control-center/leds/backstage/pattern/set',
-    PATTERN_STATE: 'control-center/leds/backstage/pattern/state',
-    POWER_SET: 'control-center/leds/backstage/power/set',
-    POWER_STATE: 'control-center/leds/backstage/power/state',
-  },
-  
-  // Book Launch Motor
+
+  // Motor Topics
   MOTOR: {
-    DIRECTION_SET: 'control-center/motor/direction/set',
-    DIRECTION_STATE: 'control-center/motor/direction/state',
-    SPEED_SET: 'control-center/motor/speed/set',
-    SPEED_STATE: 'control-center/motor/speed/state',
-    POWER_SET: 'control-center/motor/power/set',
-    POWER_STATE: 'control-center/motor/power/state',
-    EMERGENCY_STOP: 'control-center/motor/emergency-stop',
+    POWER: 'kirus-108lights/motor/power', // "ON" | "OFF"
+    SPEED: 'kirus-108lights/motor/speed', // "0" - "100"
+    DIRECTION: 'kirus-108lights/motor/direction', // "forward" | "reverse" | "stop"
   },
-  
-  // Photo Booth Backlight
-  PHOTO_BOOTH: {
-    BRIGHTNESS_SET: 'control-center/photo-booth/brightness/set',
-    BRIGHTNESS_STATE: 'control-center/photo-booth/brightness/state',
-    PATTERN_SET: 'control-center/photo-booth/pattern/set',
-    PATTERN_STATE: 'control-center/photo-booth/pattern/state',
-    POWER_SET: 'control-center/photo-booth/power/set',
-    POWER_STATE: 'control-center/photo-booth/power/state',
-    SYNC_SET: 'control-center/photo-booth/sync/set',
-  },
-  
-  // System-wide topics
+
+  // System-wide Topics
   SYSTEM: {
-    EMERGENCY_STOP: 'control-center/system/emergency-stop',
-    STATUS: 'control-center/system/status',
-    HEARTBEAT: 'control-center/system/heartbeat',
-    CONFIG: 'control-center/system/config',
+    EMERGENCY_STOP: 'kirus-108lights/system/emergency-stop', // "TRIGGERED"
   },
-  
-  // AI Configuration Analyzer
-  AI_ANALYZER: {
-    REQUEST: 'control-center/ai/analyze/request',
-    RESPONSE: 'control-center/ai/analyze/response',
-    CONFIG: 'control-center/ai/config',
-  },
-} as const;
-
-export const MqttQoS = {
-  AT_MOST_ONCE: 0,
-  AT_LEAST_ONCE: 1,
-  EXACTLY_ONCE: 2,
-} as const;
-
-export const MqttConfig = {
-  DEFAULT_PORT: 1883,
-  DEFAULT_SECURE_PORT: 8883,
-  KEEPALIVE: 60,
-  CLEAN_SESSION: true,
-  RECONNECT_PERIOD: 1000,
-  CONNECT_TIMEOUT: 30000,
 } as const;

@@ -1,58 +1,92 @@
-import { MqttSettingsModal } from '@/src/components/MqttSettingsModal';
-import { useMqtt } from '@/src/hooks/useMqtt';
+import { connect, disconnect, getStatus, publish } from '@/src/services/api';
 import { Theme } from '@/src/utils/theme';
+import { MqttTopics } from '@/src/utils/topics';
 import { Link } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-export default function HomeScreen() {
-  const { connectionStatus, emergencyStop } = useMqtt();
-  const [showMqttSettings, setShowMqttSettings] = useState(false);
+type MqttStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
-  const handleEmergencyStop = async () => {
+export default function HomeScreen() {
+  const [connectionStatus, setConnectionStatus] = useState<MqttStatus>('disconnected');
+
+  const checkStatus = async () => {
     try {
-      await emergencyStop();
+      const response = await getStatus();
+      setConnectionStatus(response.status);
     } catch (error) {
-      console.error('Emergency stop failed:', error);
+      console.error('Failed to get status:', error);
+      setConnectionStatus('error');
     }
   };
 
+  useEffect(() => {
+    // Check status immediately on mount
+    checkStatus();
+    // And then poll every 3 seconds
+    const interval = setInterval(checkStatus, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleConnect = async () => {
+    try {
+      setConnectionStatus('connecting');
+      await connect();
+      await checkStatus(); // Re-check status after connect attempt
+    } catch (error) {
+      console.error('Failed to connect:', error);
+      setConnectionStatus('error');
+    }
+  };
+
+  const handleDisconnect = async () => {
+    try {
+      await disconnect();
+      await checkStatus(); // Re-check status after disconnect attempt
+    } catch (error) {
+      console.error('Failed to disconnect:', error);
+      setConnectionStatus('error');
+    }
+  };
+  
+  const handleEmergencyStop = useCallback(() => {
+    console.log('🛑 Emergency Stop Triggered');
+    publish(MqttTopics.SYSTEM.EMERGENCY_STOP, 'TRIGGERED');
+  }, []);
+
   const getConnectionStatusColor = () => {
     switch (connectionStatus) {
-      case 'connected': return Theme.colors.success;
-      case 'connecting': return Theme.colors.warning;
-      case 'error': return Theme.colors.error;
-      default: return Theme.colors.textSecondary;
+      case 'connected':
+        return Theme.colors.success;
+      case 'connecting':
+        return Theme.colors.warning;
+      case 'disconnected':
+        return Theme.colors.textSecondary;
+      case 'error':
+      default:
+        return Theme.colors.error;
     }
   };
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <StatusBar style="auto" />
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
-        {/* Header Section */}
+      <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>TamizhAruvi</Text>
-          <Text style={styles.subtitle}>Control Center</Text>
-        </View>
-        
-        {/* Status Card */}
-        <View style={styles.statusCard}>
-          <View style={styles.statusHeader}>
-            <View>
-              <Text style={styles.statusTitle}>System Status</Text>
-              <Text style={styles.statusSubtitle}>Real-time connection monitoring</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.settingsButton}
-              onPress={() => setShowMqttSettings(true)}
-            >
-              <Text style={styles.settingsIcon}>⚙️</Text>
-            </TouchableOpacity>
+          <View>
+            <Text style={styles.title}>Tamizh Aruvi</Text>
+            <Text style={styles.subtitle}>Fountain Control Panel</Text>
           </View>
-          
+          <TouchableOpacity style={styles.settingsButton}>
+            <Text style={styles.settingsIcon}>⚙️</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Connection Status */}
+        <View style={styles.card}>
           <View style={styles.connectionStatus}>
             <View style={[styles.statusIndicator, { backgroundColor: getConnectionStatusColor() }]} />
             <Text style={[styles.connectionText, { color: getConnectionStatusColor() }]}>
@@ -60,76 +94,56 @@ export default function HomeScreen() {
             </Text>
           </View>
 
-          {connectionStatus === 'disconnected' && (
-            <TouchableOpacity
-              style={styles.connectButton}
-              onPress={() => setShowMqttSettings(true)}
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity 
+              style={[styles.connectButton, { backgroundColor: Theme.colors.success }]}
+              onPress={handleConnect}
+              disabled={connectionStatus === 'connected' || connectionStatus === 'connecting'}
             >
-              <Text style={styles.connectButtonText}>Configure Connection</Text>
+              <Text style={styles.connectButtonText}>Connect</Text>
             </TouchableOpacity>
-          )}
+            <TouchableOpacity 
+              style={[styles.connectButton, { backgroundColor: Theme.colors.error }]}
+              onPress={handleDisconnect}
+              disabled={connectionStatus === 'disconnected'}
+            >
+              <Text style={styles.connectButtonText}>Disconnect</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Quick Actions */}
         <View style={styles.quickActions}>
-          <Text style={styles.sectionTitle}>Device Controls</Text>
-          
-          <View style={styles.actionGrid}>
-            <Link href="/lamps" asChild>
-              <TouchableOpacity style={styles.actionCard}>
-                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.warning }]}>
-                  <Text style={styles.actionEmoji}>💡</Text>
-                </View>
-                <Text style={styles.actionTitle}>Oil Lamps</Text>
-                <Text style={styles.actionDescription}>Control traditional lighting</Text>
-              </TouchableOpacity>
-            </Link>
-
-            <Link href="/backstage" asChild>
-              <TouchableOpacity style={styles.actionCard}>
-                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.info }]}>
-                  <Text style={styles.actionEmoji}>🌈</Text>
-                </View>
-                <Text style={styles.actionTitle}>Backstage LEDs</Text>
-                <Text style={styles.actionDescription}>Stage lighting effects</Text>
-              </TouchableOpacity>
-            </Link>
-
-            <Link href="/motor" asChild>
-              <TouchableOpacity style={styles.actionCard}>
-                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.secondary }]}>
-                  <Text style={styles.actionEmoji}>⚙️</Text>
-                </View>
-                <Text style={styles.actionTitle}>Launch Motor</Text>
-                <Text style={styles.actionDescription}>Book launch mechanism</Text>
-              </TouchableOpacity>
-            </Link>
-
-            <Link href="/photobooth" asChild>
-              <TouchableOpacity style={styles.actionCard}>
-                <View style={[styles.actionIcon, { backgroundColor: Theme.colors.accent }]}>
-                  <Text style={styles.actionEmoji}>📸</Text>
-                </View>
-                <Text style={styles.actionTitle}>Photo Booth</Text>
-                <Text style={styles.actionDescription}>Perfect lighting setup</Text>
-              </TouchableOpacity>
-            </Link>
+          <Text style={styles.sectionTitle}>Quick Actions</Text>
+          <View style={styles.card}>
+            <TouchableOpacity style={styles.quickActionItem} onPress={handleEmergencyStop}>
+              <Text style={styles.quickActionIcon}>🛑</Text>
+              <Text style={styles.quickActionText}>Emergency Stop</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Emergency Stop */}
-        <TouchableOpacity 
-          style={styles.emergencyButton}
-          onPress={handleEmergencyStop}
-        >
-          <Text style={styles.emergencyText}>EMERGENCY STOP</Text>
-          <Text style={styles.emergencySubtext}>Stops all devices immediately</Text>
-        </TouchableOpacity>
-
-        <MqttSettingsModal
-          visible={showMqttSettings}
-          onClose={() => setShowMqttSettings(false)}
-        />
+        {/* Navigation Links */}
+        <View style={styles.navLinks}>
+          <Text style={styles.sectionTitle}>Controls</Text>
+          <View style={styles.card}>
+            <Link href="/photobooth" style={styles.navLink}>
+              <Text style={styles.navLinkText}>📸 Photobooth</Text>
+            </Link>
+            <View style={styles.separator} />
+            <Link href="/lamps" style={styles.navLink}>
+              <Text style={styles.navLinkText}>💡 Lamps</Text>
+            </Link>
+            <View style={styles.separator} />
+            <Link href="/motor" style={styles.navLink}>
+              <Text style={styles.navLinkText}>🔩 Motor</Text>
+            </Link>
+            <View style={styles.separator} />
+            <Link href="/backstage" style={styles.navLink}>
+              <Text style={styles.navLinkText}>🎭 Backstage</Text>
+            </Link>
+          </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -140,160 +154,108 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Theme.colors.background,
   },
-  scrollView: {
-    flex: 1,
-  },
-  content: {
+  scrollContent: {
     padding: Theme.spacing.md,
-    paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
   },
   header: {
-    alignItems: 'center',
-    marginBottom: Theme.spacing.xl,
-    paddingTop: Theme.spacing.md,
-  },
-  title: {
-    fontSize: Theme.fonts.size.display,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.primary,
-    textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
-  },
-  subtitle: {
-    fontSize: Theme.fonts.size.xl,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  statusCard: {
-    ...Theme.card.elevated,
-    marginBottom: Theme.spacing.xl,
-  },
-  statusHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: Theme.spacing.md,
+    alignItems: 'center',
+    marginBottom: Theme.spacing.lg,
   },
-  statusTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
+  title: {
+    fontSize: Theme.fonts.size.xl,
+    fontWeight: Theme.fonts.weight.bold,
     color: Theme.colors.text,
-    marginBottom: Theme.spacing.xs,
+    fontFamily: Theme.fonts.family.bold,
   },
-  statusSubtitle: {
+  subtitle: {
     fontSize: Theme.fonts.size.sm,
     fontFamily: Theme.fonts.family.regular,
     color: Theme.colors.textSecondary,
   },
   settingsButton: {
     padding: Theme.spacing.sm,
-    borderRadius: Theme.borderRadius.md,
-    backgroundColor: Theme.colors.surfaceSecondary,
   },
   settingsIcon: {
-    fontSize: 20,
+    fontSize: Theme.fonts.size.xl,
   },
   connectionStatus: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: Theme.spacing.md,
+    justifyContent: 'center',
+    marginVertical: Theme.spacing.md,
   },
   statusIndicator: {
     width: 12,
     height: 12,
-    borderRadius: Theme.borderRadius.full,
+    borderRadius: 6,
     marginRight: Theme.spacing.sm,
   },
   connectionText: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.medium,
-    fontFamily: Theme.fonts.family.regular,
-  },
-  connectButton: {
-    ...Theme.button.primary,
-    alignItems: 'center',
-  },
-  connectButtonText: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.medium,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textInverse,
-  },
-  quickActions: {
-    marginBottom: Theme.spacing.xl,
-  },
-  sectionTitle: {
-    fontSize: Theme.fonts.size['2xl'],
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.semibold,
-    color: Theme.colors.text,
-    marginBottom: Theme.spacing.lg,
-  },
-  actionGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: Theme.spacing.md,
-  },
-  actionCard: {
-    width: '47%',
-    backgroundColor: Theme.colors.surface,
-    borderRadius: Theme.borderRadius.lg,
-    padding: Theme.spacing.lg,
-    alignItems: 'center',
-    ...Theme.shadows.md,
-  },
-  actionIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: Theme.borderRadius.lg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: Theme.spacing.md,
-  },
-  actionEmoji: {
-    fontSize: 24,
-  },
-  actionTitle: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.semibold,
-    color: Theme.colors.text,
-    textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
-  },
-  actionDescription: {
-    fontSize: Theme.fonts.size.sm,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  emergencyButton: {
-    backgroundColor: Theme.colors.error,
-    borderRadius: Theme.borderRadius.lg,
-    padding: Theme.spacing.lg,
-    alignItems: 'center',
-    ...Theme.shadows.lg,
-  },
-  emergencyIcon: {
-    fontSize: 32,
-    marginBottom: Theme.spacing.sm,
-  },
-  emergencyText: {
     fontSize: Theme.fonts.size.lg,
     fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.bold,
-    color: Theme.colors.textInverse,
-    letterSpacing: Theme.fonts.letterSpacing.wide,
-    marginBottom: Theme.spacing.xs,
-  },
-  emergencySubtext: {
-    fontSize: Theme.fonts.size.sm,
     fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textInverse,
-    opacity: 0.9,
+  },
+  buttonContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: Theme.spacing.md,
+  },
+  connectButton: {
+    paddingVertical: Theme.spacing.sm,
+    paddingHorizontal: Theme.spacing.lg,
+    borderRadius: Theme.borderRadius.full,
+    ...Theme.shadows.md,
+  },
+  connectButtonText: {
+    color: Theme.colors.white,
+    fontSize: Theme.fonts.size.md,
+    fontWeight: Theme.fonts.weight.semibold,
+    fontFamily: Theme.fonts.family.regular,
+  },
+  quickActions: {
+    marginTop: Theme.spacing.lg,
+  },
+  sectionTitle: {
+    fontSize: Theme.fonts.size.lg,
+    fontWeight: Theme.fonts.weight.semibold,
+    color: Theme.colors.text,
+    marginBottom: Theme.spacing.sm,
+    fontFamily: Theme.fonts.family.semibold,
+  },
+  card: {
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.borderRadius.lg,
+    padding: Theme.spacing.md,
+    ...Theme.shadows.lg,
+  },
+  quickActionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  quickActionIcon: {
+    fontSize: Theme.fonts.size.lg,
+    marginRight: Theme.spacing.md,
+  },
+  quickActionText: {
+    fontSize: Theme.fonts.size.md,
+    color: Theme.colors.text,
+    fontFamily: Theme.fonts.family.regular,
+  },
+  navLinks: {
+    marginTop: Theme.spacing.lg,
+  },
+  navLink: {
+    paddingVertical: Theme.spacing.md,
+  },
+  navLinkText: {
+    fontSize: Theme.fonts.size.md,
+    color: Theme.colors.primary,
+    fontFamily: Theme.fonts.family.semibold,
+  },
+  separator: {
+    height: 1,
+    backgroundColor: Theme.colors.border,
   },
 });

@@ -12,7 +12,7 @@ export interface Pattern {
 interface PatternPickerProps {
   patterns: Pattern[];
   selectedPattern: string;
-  onPatternSelect: (patternId: string) => void;
+  onSelectPattern: (patternId: string) => void;
   label?: string;
   style?: any;
   disabled?: boolean;
@@ -21,7 +21,7 @@ interface PatternPickerProps {
 export const PatternPicker: React.FC<PatternPickerProps> = ({
   patterns,
   selectedPattern,
-  onPatternSelect,
+  onSelectPattern,
   label = 'Pattern',
   style,
   disabled = false,
@@ -46,7 +46,7 @@ export const PatternPicker: React.FC<PatternPickerProps> = ({
                 isSelected && styles.selectedPatternButton,
                 disabled && styles.disabledButton,
               ]}
-              onPress={() => !disabled && onPatternSelect(pattern.id)}
+              onPress={() => !disabled && onSelectPattern(pattern.id)}
               activeOpacity={0.7}
               accessibilityLabel={`Pattern ${pattern.name}`}
               accessibilityHint={pattern.description}
