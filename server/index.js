@@ -149,12 +149,12 @@ app.post('/control', (req, res) => {
       case 'backstage':
         if (action === 'power') {
           deviceState.backstage.isOn = value === 'ON';
-          topic = 'tamizhAruvi/backstage/power';
+          topic = 'kirus-108light/strip1';
           message = value;
         } else if (action === 'brightness') {
           deviceState.backstage.brightness = parseInt(value);
           topic = 'tamizhAruvi/backstage/brightness';
-          message = value;
+          message = parseInt(value).toString();
         } else if (action === 'pattern') {
           deviceState.backstage.pattern = value;
           topic = 'tamizhAruvi/backstage/pattern';
@@ -166,7 +166,7 @@ app.post('/control', (req, res) => {
         if (action === 'speed') {
           deviceState.motor.speed = parseInt(value);
           topic = 'tamizhAruvi/motor/speed';
-          message = value;
+          message = parseInt(value).toString();
         } else if (action === 'direction') {
           deviceState.motor.direction = value;
           deviceState.motor.isRunning = value !== 'stop' && deviceState.motor.speed > 0;
