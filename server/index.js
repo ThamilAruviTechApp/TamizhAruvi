@@ -153,7 +153,7 @@ app.post('/control', (req, res) => {
           message = value;
         } else if (action === 'brightness') {
           deviceState.backstage.brightness = parseInt(value);
-          topic = 'tamizhAruvi/backstage/brightness';
+          topic = 'kirus-108light/brightness1';
           message = parseInt(value).toString();
         } else if (action === 'pattern') {
           deviceState.backstage.pattern = value;
