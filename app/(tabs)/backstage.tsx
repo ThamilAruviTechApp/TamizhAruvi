@@ -1,12 +1,12 @@
 import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
 import { useConnection } from '@/src/context/ConnectionContext';
-import { publish } from '@/src/services/api';
+import { useDebounce } from '@/src/hooks/useDebounce';
+import { controlDevice, getDeviceState } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
-import { MqttTopics } from '@/src/utils/topics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -34,22 +34,68 @@ export default function BackstageScreen() {
     pattern: 'solid',
   });
 
-  const handlePowerToggle = (value: boolean) => {
+  const debouncedBrightness = useDebounce(ledState.brightness, 250);
+
+  // Load device state on mount and when connected
+  useEffect(() => {
+    const loadDeviceState = async () => {
+      if (!isConnected) return;
+      try {
+        const state = await getDeviceState();
+        if (state.backstage) {
+          setLedState({
+            isOn: state.backstage.power === 'ON',
+            brightness: state.backstage.brightness || 50,
+            pattern: state.backstage.pattern || 'solid',
+          });
+        }
+      } catch (error) {
+        console.error('Failed to load backstage state:', error);
+      }
+    };
+    loadDeviceState();
+  }, [isConnected]);
+
+  // Send brightness updates when debounced value changes
+  useEffect(() => {
+    const updateBrightness = async () => {
+      if (!isUIEnabled(isConnected) || !ledState.isOn) return;
+      try {
+        await controlDevice('backstage', 'brightness', debouncedBrightness);
+      } catch (error) {
+        console.error('Failed to update backstage brightness:', error);
+      }
+    };
+    updateBrightness();
+  }, [debouncedBrightness, ledState.isOn, isConnected]);
+
+  const handlePowerToggle = async (value: boolean) => {
     if (!isUIEnabled(isConnected)) return;
     setLedState(prev => ({ ...prev, isOn: value }));
-    publish(MqttTopics.BACKSTAGE.POWER, value ? 'ON' : 'OFF');
+    try {
+      await controlDevice('backstage', 'power', value ? 'ON' : 'OFF');
+    } catch (error) {
+      console.error('Failed to toggle backstage power:', error);
+      // Revert on error
+      setLedState(prev => ({ ...prev, isOn: !value }));
+    }
   };
 
   const handleBrightnessChange = (brightness: number) => {
     if (!isUIEnabled(isConnected)) return;
     setLedState(prev => ({ ...prev, brightness }));
-    publish(MqttTopics.BACKSTAGE.BRIGHTNESS, String(brightness));
   };
 
-  const handlePatternChange = (pattern: string) => {
+  const handlePatternChange = async (pattern: string) => {
     if (!isUIEnabled(isConnected)) return;
     setLedState(prev => ({ ...prev, pattern }));
-    publish(MqttTopics.BACKSTAGE.PATTERN, pattern);
+    try {
+      await controlDevice('backstage', 'pattern', pattern);
+    } catch (error) {
+      console.error('Failed to update backstage pattern:', error);
+      // Revert on error
+      setLedState(prev => ({ ...prev, pattern: prev.pattern }));
+    }
   };
 
   return (

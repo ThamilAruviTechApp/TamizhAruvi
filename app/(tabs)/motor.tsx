@@ -1,11 +1,11 @@
 import { MotorControls } from '@/src/components/MotorControls';
 import { useConnection } from '@/src/context/ConnectionContext';
-import { publish } from '@/src/services/api';
+import { useDebounce } from '@/src/hooks/useDebounce';
+import { controlDevice, getDeviceState } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
-import { MqttTopics } from '@/src/utils/topics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -24,25 +24,75 @@ export default function MotorScreen() {
     isRunning: false,
   });
 
+  const debouncedSpeed = useDebounce(motorState.speed, 250);
+
+  // Load device state on mount and when connected
+  useEffect(() => {
+    const loadDeviceState = async () => {
+      if (!isConnected) return;
+      try {
+        const state = await getDeviceState();
+        if (state.motor) {
+          setMotorState({
+            speed: state.motor.speed || 0,
+            direction: state.motor.direction || 'stop',
+            isRunning: state.motor.power === 'ON',
+          });
+        }
+      } catch (error) {
+        console.error('Failed to load motor state:', error);
+      }
+    };
+    loadDeviceState();
+  }, [isConnected]);
+
+  // Send speed updates when debounced value changes
+  useEffect(() => {
+    const updateSpeed = async () => {
+      if (!isUIEnabled(isConnected)) return;
+      try {
+        await controlDevice('motor', 'speed', debouncedSpeed);
+      } catch (error) {
+        console.error('Failed to update motor speed:', error);
+      }
+    };
+    updateSpeed();
+  }, [debouncedSpeed, isConnected]);
+
   const handleSpeedChange = (speed: number) => {
     if (!isUIEnabled(isConnected)) return;
     setMotorState(prev => ({ ...prev, speed }));
-    publish(MqttTopics.MOTOR.SPEED, String(speed));
   };
 
-  const handleDirectionChange = (direction: 'forward' | 'reverse' | 'stop') => {
+  const handleDirectionChange = async (direction: 'forward' | 'reverse' | 'stop') => {
     if (!isUIEnabled(isConnected)) return;
     const isRunning = direction !== 'stop' && motorState.speed > 0;
     setMotorState(prev => ({ ...prev, direction, isRunning }));
-    publish(MqttTopics.MOTOR.DIRECTION, direction);
-    publish(MqttTopics.MOTOR.POWER, isRunning ? 'ON' : 'OFF');
+    
+    try {
+      await Promise.all([
+        controlDevice('motor', 'direction', direction),
+        controlDevice('motor', 'power', isRunning ? 'ON' : 'OFF'),
+      ]);
+    } catch (error) {
+      console.error('Failed to update motor direction:', error);
+      // Revert on error
+      setMotorState(prev => ({ ...prev, direction: prev.direction, isRunning: prev.isRunning }));
+    }
   };
 
-  const handleEmergencyStop = () => {
+  const handleEmergencyStop = async () => {
     if (!isUIEnabled(isConnected)) return;
     setMotorState({ speed: 0, direction: 'stop', isRunning: false });
-    publish(MqttTopics.MOTOR.POWER, 'OFF');
-    publish(MqttTopics.SYSTEM.EMERGENCY_STOP, 'TRIGGERED');
+    
+    try {
+      await Promise.all([
+        controlDevice('motor', 'power', 'OFF'),
+        controlDevice('motor', 'emergency_stop', 'TRIGGERED'),
+      ]);
+    } catch (error) {
+      console.error('Failed to emergency stop motor:', error);
+    }
   };
 
   return (

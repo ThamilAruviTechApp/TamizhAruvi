@@ -1,11 +1,10 @@
 import { LampButton } from '@/src/components/LampButton';
 import { useConnection } from '@/src/context/ConnectionContext';
-import { publish } from '@/src/services/api';
+import { controlDevice, getDeviceState } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
-import { MqttTopics } from '@/src/utils/topics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -26,25 +25,64 @@ export default function OilLampsScreen() {
     { id: 5, isOn: false, isPending: false },
   ]);
 
-  const handleLampToggle = (id: number) => {
+  // Load device state on mount and when connected
+  useEffect(() => {
+    const loadDeviceState = async () => {
+      if (!isConnected) return;
+      try {
+        const state = await getDeviceState();
+        if (state.lamps) {
+          setLamps(prev => prev.map(lamp => ({
+            ...lamp,
+            isOn: state.lamps[`lamp${lamp.id}`] === 'ON',
+          })));
+        }
+      } catch (error) {
+        console.error('Failed to load lamps state:', error);
+      }
+    };
+    loadDeviceState();
+  }, [isConnected]);
+
+  const handleLampToggle = async (id: number) => {
     if (!isUIEnabled(isConnected)) return;
 
-    let newStatus = '';
-    setLamps(prev => prev.map(lamp => {
-      if (lamp.id === id) {
-        newStatus = !lamp.isOn ? 'ON' : 'OFF';
-        return { ...lamp, isOn: !lamp.isOn };
-      }
-      return lamp;
-    }));
-    publish(MqttTopics.LAMPS.POWER(id), newStatus);
+    const currentLamp = lamps.find(lamp => lamp.id === id);
+    const newStatus = !currentLamp?.isOn;
+    
+    // Optimistic update
+    setLamps(prev => prev.map(lamp => 
+      lamp.id === id ? { ...lamp, isOn: newStatus, isPending: true } : lamp
+    ));
+
+    try {
+      await controlDevice('lamps', `lamp${id}`, newStatus ? 'ON' : 'OFF');
+      setLamps(prev => prev.map(lamp => 
+        lamp.id === id ? { ...lamp, isPending: false } : lamp
+      ));
+    } catch (error) {
+      console.error(`Failed to toggle lamp ${id}:`, error);
+      // Revert on error
+      setLamps(prev => prev.map(lamp => 
+        lamp.id === id ? { ...lamp, isOn: !newStatus, isPending: false } : lamp
+      ));
+    }
   };
 
-  const handleAllLampsToggle = (turnOn: boolean) => {
+  const handleAllLampsToggle = async (turnOn: boolean) => {
     if (!isUIEnabled(isConnected)) return;
 
-    setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: turnOn })));
-    publish(MqttTopics.LAMPS.ALL_POWER, turnOn ? 'ON' : 'OFF');
+    // Optimistic update
+    setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: turnOn, isPending: true })));
+
+    try {
+      await controlDevice('lamps', 'all', turnOn ? 'ON' : 'OFF');
+      setLamps(prev => prev.map(lamp => ({ ...lamp, isPending: false })));
+    } catch (error) {
+      console.error('Failed to toggle all lamps:', error);
+      // Revert on error
+      setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: !turnOn, isPending: false })));
+    }
   };
 
   return (

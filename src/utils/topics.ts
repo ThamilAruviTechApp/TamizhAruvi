@@ -13,8 +13,8 @@ export const MqttTopics = {
 
   // Backstage LED Topics
   BACKSTAGE: {
-    POWER: 'kirus-108lights/strip1', // "ON" | "OFF"
-    BRIGHTNESS: 'kirus-108lights/backstage/brightness', // "0" - "100"
+    POWER: 'kirus-108light/strip1', // "ON" | "OFF"
+    BRIGHTNESS: 'kirus-108light/brightness1', // "0" - "100"
     PATTERN: 'kirus-108lights/backstage/pattern', // "solid", "pulse", etc.
   },
 

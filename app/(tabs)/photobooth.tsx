@@ -1,12 +1,12 @@
 import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
 import { useConnection } from '@/src/context/ConnectionContext';
-import { publish } from '@/src/services/api';
+import { useDebounce } from '@/src/hooks/useDebounce';
+import { controlDevice, getDeviceState } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
-import { MqttTopics } from '@/src/utils/topics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -36,25 +36,81 @@ export default function PhotoBoothScreen() {
     syncWithBackstage: false,
   });
 
-  const handlePowerToggle = (value: boolean) => {
+  const debouncedBrightness = useDebounce(photoBoothState.brightness, 250);
+
+  // Load device state on mount and when connected
+  useEffect(() => {
+    const loadDeviceState = async () => {
+      if (!isConnected) return;
+      try {
+        const state = await getDeviceState();
+        if (state.photobooth) {
+          setPhotoBoothState({
+            isOn: state.photobooth.power === 'ON',
+            brightness: state.photobooth.brightness || 75,
+            pattern: state.photobooth.pattern || 'photo_solid',
+            syncWithBackstage: state.photobooth.sync === 'ON',
+          });
+        }
+      } catch (error) {
+        console.error('Failed to load photobooth state:', error);
+      }
+    };
+    loadDeviceState();
+  }, [isConnected]);
+
+  // Send brightness updates when debounced value changes
+  useEffect(() => {
+    const updateBrightness = async () => {
+      if (!isUIEnabled(isConnected) || !photoBoothState.isOn) return;
+      try {
+        await controlDevice('photobooth', 'brightness', debouncedBrightness);
+      } catch (error) {
+        console.error('Failed to update photobooth brightness:', error);
+      }
+    };
+    updateBrightness();
+  }, [debouncedBrightness, photoBoothState.isOn, isConnected]);
+
+  const handlePowerToggle = async (value: boolean) => {
     if (!isUIEnabled(isConnected)) return;
     setPhotoBoothState(prev => ({ ...prev, isOn: value }));
-    publish(MqttTopics.PHOTOBOOTH.POWER, value ? 'ON' : 'OFF');
+    try {
+      await controlDevice('photobooth', 'power', value ? 'ON' : 'OFF');
+    } catch (error) {
+      console.error('Failed to toggle photobooth power:', error);
+      setPhotoBoothState(prev => ({ ...prev, isOn: !value }));
+    }
   };
 
   const handleBrightnessChange = (brightness: number) => {
     if (!isUIEnabled(isConnected)) return;
     setPhotoBoothState(prev => ({ ...prev, brightness }));
-    publish(MqttTopics.PHOTOBOOTH.BRIGHTNESS, String(brightness));
   };
 
-  const handlePatternChange = (pattern: string) => {
+  const handlePatternChange = async (pattern: string) => {
     if (!isUIEnabled(isConnected)) return;
     setPhotoBoothState(prev => ({ ...prev, pattern }));
-    publish(MqttTopics.PHOTOBOOTH.PATTERN, pattern);
+    try {
+      await controlDevice('photobooth', 'pattern', pattern);
+    } catch (error) {
+      console.error('Failed to update photobooth pattern:', error);
+      setPhotoBoothState(prev => ({ ...prev, pattern: prev.pattern }));
+    }
   };
 
-  const handleReset = () => {
+  const handleSyncToggle = async (value: boolean) => {
+    if (!isUIEnabled(isConnected)) return;
+    setPhotoBoothState(prev => ({ ...prev, syncWithBackstage: value }));
+    try {
+      await controlDevice('photobooth', 'sync', value ? 'ON' : 'OFF');
+    } catch (error) {
+      console.error('Failed to toggle photobooth sync:', error);
+      setPhotoBoothState(prev => ({ ...prev, syncWithBackstage: !value }));
+    }
+  };
+
+  const handleReset = async () => {
     if (!isUIEnabled(isConnected)) return;
     const initialState = {
       isOn: false,
@@ -63,10 +119,17 @@ export default function PhotoBoothScreen() {
       syncWithBackstage: false,
     };
     setPhotoBoothState(initialState);
-    publish(MqttTopics.PHOTOBOOTH.POWER, 'OFF');
-    publish(MqttTopics.PHOTOBOOTH.BRIGHTNESS, String(initialState.brightness));
-    publish(MqttTopics.PHOTOBOOTH.PATTERN, initialState.pattern);
-    publish(MqttTopics.PHOTOBOOTH.SYNC, 'OFF');
+    
+    try {
+      await Promise.all([
+        controlDevice('photobooth', 'power', 'OFF'),
+        controlDevice('photobooth', 'brightness', initialState.brightness),
+        controlDevice('photobooth', 'pattern', initialState.pattern),
+        controlDevice('photobooth', 'sync', 'OFF'),
+      ]);
+    } catch (error) {
+      console.error('Failed to reset photobooth:', error);
+    }
   };
 
   return (
