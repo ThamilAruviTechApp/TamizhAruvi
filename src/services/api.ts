@@ -1,103 +1,141 @@
 const API_BASE_URL = 'https://tamizh-aruvi.vercel.app';
 
-// Generate a unique user ID for this session
-const USER_ID = `user_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-
 type MqttStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
+
+// Rate-limited logging to reduce console spam
+const logCache = {
+  lastMqttErrorTime: 0,
+  consecutiveErrors: 0,
+};
+
+const logMqttError = (message: string, forceLog = false) => {
+  const now = Date.now();
+  const timeSinceLastError = now - logCache.lastMqttErrorTime;
+  
+  // Update error count
+  logCache.consecutiveErrors++;
+  
+  // Log first error, then only log every 10 seconds or every 10th error
+  if (forceLog || logCache.consecutiveErrors === 1 || timeSinceLastError > 10000 || logCache.consecutiveErrors % 10 === 0) {
+    if (logCache.consecutiveErrors > 1 && !forceLog) {
+      console.log(`${message} (${logCache.consecutiveErrors} consecutive errors)`);
+    } else {
+      console.log(message);
+    }
+    logCache.lastMqttErrorTime = now;
+  }
+};
 
 export const connect = async (): Promise<{ message: string }> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/connect`, { method: 'POST' });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout for connect
+    
+    const response = await fetch(`${API_BASE_URL}/connect`, { 
+      method: 'POST',
+      signal: controller.signal,
+    });
+    
+    clearTimeout(timeoutId);
+    
     if (!response.ok) {
-      throw new Error('Failed to connect');
+      logMqttError('MQTT server connection failed, continuing with Firebase sync only', true);
+      return { message: 'Firebase sync active (MQTT server unavailable)' };
     }
+    
+    // Reset consecutive error count on success
+    logCache.consecutiveErrors = 0;
     return response.json();
   } catch (error) {
-    console.error('Error connecting via API:', error);
-    throw error;
+    logMqttError('MQTT server not reachable, continuing with Firebase sync only');
+    return { message: 'Firebase sync active (MQTT server unavailable)' };
   }
 };
 
 export const disconnect = async (): Promise<{ message: string }> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/disconnect`, { method: 'POST' });
-    if (!response.ok) {
-      throw new Error('Failed to disconnect');
-    }
-    return response.json();
-  } catch (error) {
-    console.error('Error disconnecting via API:', error);
-    throw error;
-  }
-};
-
-// New centralized control function for multi-user environment
-export const controlDevice = async (device: string, action: string, value: any): Promise<any> => {
-  try {
-    const response = await fetch(`${API_BASE_URL}/control`, {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+    
+    const response = await fetch(`${API_BASE_URL}/disconnect`, { 
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ device, action, value, userId: USER_ID }),
+      signal: controller.signal,
     });
     
+    clearTimeout(timeoutId);
+    
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.message || 'Failed to control device');
+      logMqttError('MQTT server disconnect failed, but continuing with Firebase sync');
+      return { message: 'Firebase sync continues (MQTT server unavailable)' };
     }
     
+    // Reset consecutive error count on success
+    logCache.consecutiveErrors = 0;
     return response.json();
   } catch (error) {
-    console.error(`Error controlling ${device}.${action}:`, error);
-    throw error;
+    logMqttError('MQTT server not reachable for disconnect, continuing with Firebase sync only');
+    return { message: 'Firebase sync continues (MQTT server unavailable)' };
   }
 };
 
-// Get current device state from server (single source of truth)
-export const getDeviceState = async (): Promise<any> => {
-  try {
-    const response = await fetch(`${API_BASE_URL}/state`);
-    if (!response.ok) {
-      throw new Error('Failed to get device state');
-    }
-    return response.json();
-  } catch (error) {
-    console.error('Error getting device state:', error);
-    throw error;
-  }
-};
+// Note: Complex controlDevice and getDeviceState functions removed.
+// State management is now handled by Firebase Realtime Database.
+// Use Firebase service methods for state sync and simple publish() for MQTT hardware control.
 
-// Legacy publish function (deprecated but kept for compatibility)
+// Simple publish function for MQTT hardware control
 export const publish = async (topic: string, message: string): Promise<{ message: string }> => {
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 second timeout for publish
+    
     const response = await fetch(`${API_BASE_URL}/publish`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ topic, message }),
+      signal: controller.signal,
     });
+    
+    clearTimeout(timeoutId);
+    
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.message || 'Failed to publish');
+      logMqttError(`Failed to publish to ${topic}, hardware control may not work`);
+      return { message: 'Publish failed (MQTT server unavailable)' };
     }
+    
+    // Reset consecutive error count on success
+    logCache.consecutiveErrors = 0;
     return response.json();
   } catch (error) {
-    console.error(`Error publishing to ${topic} via API:`, error);
-    throw error;
+    logMqttError(`Could not publish to ${topic}, hardware control unavailable`);
+    return { message: 'Publish failed (MQTT server unavailable)' };
   }
 };
 
 export const getStatus = async (): Promise<{ status: MqttStatus; activeUsers?: string[] }> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/status`);
+    // Create abort controller for timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+    
+    const response = await fetch(`${API_BASE_URL}/status`, {
+      signal: controller.signal,
+    });
+    
+    clearTimeout(timeoutId);
+    
     if (!response.ok) {
-      throw new Error('Failed to get status');
+      logMqttError('Server returned non-OK status, treating as disconnected');
+      return { status: 'disconnected' };
     }
+    
+    // Reset consecutive error count on success
+    logCache.consecutiveErrors = 0;
     return response.json();
   } catch (error) {
-    console.error('Error getting status via API:', error);
-    return { status: 'error' };
+    // Use rate-limited logging for MQTT server connection issues
+    logMqttError('MQTT server not reachable, continuing with Firebase sync only');
+    return { status: 'disconnected' };
   }
 };

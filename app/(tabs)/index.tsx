@@ -17,37 +17,42 @@ export default function HomeScreen() {
       const response = await getStatus();
       setConnectionStatus(response.status);
     } catch (error) {
-      console.error('Failed to get status:', error);
-      setConnectionStatus('error');
+      // Downgraded from console.error to avoid red errors in console
+      console.log('Status check failed, continuing with Firebase sync');
+      setConnectionStatus('disconnected'); // Use 'disconnected' instead of 'error' for better UX
     }
   };
 
   useEffect(() => {
     // Check status immediately on mount
     checkStatus();
-    // And then poll every 3 seconds
-    const interval = setInterval(checkStatus, 3000);
+    
+    // Poll less frequently (every 10 seconds) to reduce API calls and log noise
+    // This is fine since we're primarily using Firebase for state synchronization
+    const interval = setInterval(checkStatus, 10000);
     return () => clearInterval(interval);
   }, []);
 
   const handleConnect = async () => {
     try {
       setConnectionStatus('connecting');
-      await connect();
+      const result = await connect();
+      console.log('Connect attempt result:', result.message);
       await checkStatus(); // Re-check status after connect attempt
     } catch (error) {
-      console.error('Failed to connect:', error);
-      setConnectionStatus('error');
+      console.log('Connect attempt failed, continuing with Firebase sync');
+      setConnectionStatus('disconnected');
     }
   };
 
   const handleDisconnect = async () => {
     try {
-      await disconnect();
+      const result = await disconnect();
+      console.log('Disconnect attempt result:', result.message);
       await checkStatus(); // Re-check status after disconnect attempt
     } catch (error) {
-      console.error('Failed to disconnect:', error);
-      setConnectionStatus('error');
+      console.log('Disconnect attempt failed, continuing with Firebase sync');
+      setConnectionStatus('disconnected');
     }
   };
   
@@ -78,7 +83,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Tamizh Aruvi</Text>
-            <Text style={styles.subtitle}>Fountain Control Panel</Text>
+            <Text style={styles.subtitle}>Control Panel</Text>
           </View>
           <TouchableOpacity style={styles.settingsButton}>
             <Text style={styles.settingsIcon}>⚙️</Text>

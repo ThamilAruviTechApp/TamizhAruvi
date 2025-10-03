@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { get, getDatabase, off, onValue, ref, set } from 'firebase/database';
+import { get, getDatabase, onValue, ref, set } from 'firebase/database';
 
 // Firebase configuration
 const firebaseConfig = {
@@ -23,15 +23,37 @@ export const FirebaseService = {
   // Write device state to Firebase (and optionally publish to MQTT)
   setDeviceState: async (topic: string, value: string, publishToMqtt = true) => {
     try {
-      // Store in Firebase with topic as key
-      const topicRef = ref(database, `deviceStates/${topic.replace(/\//g, '_')}`);
-      await set(topicRef, {
-        value,
-        timestamp: Date.now(),
-        topic: topic
-      });
+      // Check current value first
+      const topicKey = topic.replace(/\//g, '_');
+      const topicRef = ref(database, `deviceStates/${topicKey}`);
+      const snapshot = await get(topicRef);
+      
+      // Only update if value has changed or doesn't exist yet
+      let shouldUpdate = true;
+      if (snapshot.exists()) {
+        const currentData = snapshot.val();
+        if (currentData.value === value) {
+          shouldUpdate = false;
+          console.log(`Firebase: Value unchanged for ${topic}, skipping update`);
+        }
+      }
+      
+      if (shouldUpdate) {
+        // Store in Firebase with topic as key
+        await set(topicRef, {
+          value,
+          timestamp: Date.now(),
+          topic: topic
+        });
+        
+        console.log(`Firebase: Set ${topic} = ${value}`);
+        
+        // Also update the local cache to prevent duplicate notifications
+        FirebaseService._previousValues[topicKey] = value;
+      }
 
-      // Also publish to MQTT if requested
+      // Always publish to MQTT if requested, regardless of Firebase update
+      // because hardware control might still need the command
       if (publishToMqtt) {
         await fetch('https://tamizh-aruvi.vercel.app/publish', {
           method: 'POST',
@@ -39,11 +61,9 @@ export const FirebaseService = {
           body: JSON.stringify({ topic, message: value })
         });
       }
-
-      console.log(`Firebase: Set ${topic} = ${value}`);
     } catch (error) {
-      console.error('Firebase setDeviceState error:', error);
-      throw error;
+      console.log('Firebase setDeviceState error - will retry on next update');
+      // Don't throw the error - allows app to continue functioning even with Firebase issues
     }
   },
 
@@ -58,29 +78,50 @@ export const FirebaseService = {
       }
       return null;
     } catch (error) {
-      console.error('Firebase getDeviceState error:', error);
+      console.log('Firebase getDeviceState error - returning default value');
       return null;
     }
   },
 
+  // Store previous values to detect real changes
+  _previousValues: {} as Record<string, string | null>,
+  
   // Subscribe to device state changes in real-time
   subscribeToDeviceState: (topic: string, callback: (value: string | null) => void) => {
     const topicRef = ref(database, `deviceStates/${topic.replace(/\//g, '_')}`);
+    const topicKey = topic.replace(/\//g, '_');
     
     const unsubscribe = onValue(topicRef, (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
-        callback(data.value);
-        console.log(`Firebase: ${topic} changed to ${data.value}`);
+        const newValue = data.value;
+        const previousValue = FirebaseService._previousValues[topicKey];
+        
+        // Only trigger callback and log if the value has actually changed
+        if (newValue !== previousValue) {
+          FirebaseService._previousValues[topicKey] = newValue;
+          callback(newValue);
+          
+          // Only log important topics (lamps, motor controls, etc.) or filter as needed
+          if (topic.includes('power') || topic.includes('emergency')) {
+            console.log(`Firebase: ${topic} changed to ${newValue} (was: ${previousValue ?? 'unset'})`);
+          }
+        }
       } else {
-        callback(null);
+        if (FirebaseService._previousValues[topicKey] !== null) {
+          FirebaseService._previousValues[topicKey] = null;
+          callback(null);
+        }
       }
     });
 
-    // Return unsubscribe function
-    return () => off(topicRef, 'value', unsubscribe);
+    // Return unsubscribe function (which Firebase provides directly)
+    return unsubscribe;
   },
 
+  // Store previous all-states hash for change detection
+  _previousAllStatesHash: '',
+  
   // Subscribe to all device state changes
   subscribeToAllDeviceStates: (callback: (states: Record<string, string>) => void) => {
     const allStatesRef = ref(database, 'deviceStates');
@@ -96,15 +137,22 @@ export const FirebaseService = {
           states[topic] = value.value;
         });
         
-        callback(states);
-        console.log('Firebase: All device states updated', states);
+        // Calculate a simple hash of all values to detect changes
+        const statesHash = JSON.stringify(states);
+        
+        // Only trigger callback if states have actually changed
+        if (statesHash !== FirebaseService._previousAllStatesHash) {
+          FirebaseService._previousAllStatesHash = statesHash;
+          callback(states);
+          console.log('Firebase: Device states changed, synchronizing UI');
+        }
       } else {
         callback({});
       }
     });
 
-    // Return unsubscribe function
-    return () => off(allStatesRef, 'value', unsubscribe);
+    // Return unsubscribe function (which Firebase provides directly)
+    return unsubscribe;
   },
 
   // Helper functions for specific device types

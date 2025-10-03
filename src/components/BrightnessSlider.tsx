@@ -4,38 +4,98 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Theme } from '../utils/theme';
 
 interface BrightnessSliderProps {
-  brightness: number;
-  onBrightnessChange: (brightness: number) => void;
+  brightness?: number;
+  value?: number;
+  onBrightnessChange?: (brightness: number) => void;
+  onValueChange?: (value: number) => void;
   disabled?: boolean;
   label?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  minimumValue?: number;
+  maximumValue?: number;
 }
 
 export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
-  brightness,
+  brightness = 0,
+  value = 0,
   onBrightnessChange,
+  onValueChange,
   disabled = false,
   label = 'Brightness',
+  min = 0,
+  max = 100,
+  step = 1,
+  minimumValue,
+  maximumValue,
 }) => {
-  const [localBrightness, setLocalBrightness] = useState(brightness);
+  // Use either brightness or value, prioritizing value if both are provided
+  const initialValue = typeof value !== 'undefined' ? value : brightness;
+  const [localValue, setLocalValue] = useState(initialValue);
+  const [lastEmittedValue, setLastEmittedValue] = useState(initialValue);
+  
+  // Timeout reference for debouncing
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Handler that calls either onBrightnessChange or onValueChange
+  const handleValueChange = (newValue: number) => {
+    // Skip if the value is the same as last emitted (prevents duplicate updates)
+    if (newValue === lastEmittedValue) return;
+    
+    setLastEmittedValue(newValue);
+    
+    if (onBrightnessChange) onBrightnessChange(newValue);
+    if (onValueChange) onValueChange(newValue);
+  };
+  
+  // Clean up any existing timer on unmount
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
-    setLocalBrightness(brightness);
-  }, [brightness]);
+    // Update local state when props change, but only if it's different
+    // from our current value to avoid unnecessary re-renders
+    const newValue = typeof value !== 'undefined' ? value : brightness;
+    if (newValue !== localValue) {
+      setLocalValue(newValue);
+      setLastEmittedValue(newValue);
+    }
+  }, [brightness, value]);
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.label}>{label}</Text>
-        <Text style={styles.value}>{Math.round(localBrightness)}%</Text>
+        <Text style={styles.value}>{Math.round(localValue)}%</Text>
       </View>
       <Slider
         style={styles.slider}
-        value={localBrightness}
-        onValueChange={setLocalBrightness}
-        onSlidingComplete={() => onBrightnessChange(localBrightness)}
-        minimumValue={0}
-        maximumValue={100}
-        step={1}
+        value={localValue}
+        onValueChange={(val) => {
+          // Update local value immediately for smooth UI experience
+          setLocalValue(val);
+          
+          // Clear any existing timer
+          if (timerRef.current) {
+            clearTimeout(timerRef.current);
+          }
+          
+          // Only emit value changes after a short delay to avoid spamming updates
+          timerRef.current = setTimeout(() => {
+            handleValueChange(val);
+          }, 100); // 100ms debounce
+        }}
+        // Still keep onSlidingComplete for final value update
+        onSlidingComplete={() => handleValueChange(localValue)}
+        minimumValue={minimumValue ?? min}
+        maximumValue={maximumValue ?? max}
+        step={step}
         thumbTintColor={disabled ? Theme.colors.gray : Theme.colors.primary}
         minimumTrackTintColor={Theme.colors.primary}
         maximumTrackTintColor={Theme.colors.border}

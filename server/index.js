@@ -3,7 +3,7 @@ const cors = require('cors');
 const mqtt = require('mqtt');
 
 const app = express();
-const port = 3000;
+const port = process.env.PORT || 8080; // Use environment port (Vercel) or 8080
 
 app.use(cors());
 app.use(express.json());
@@ -25,9 +25,9 @@ app.post('/connect', (req, res) => {
   });
 
   client.on('error', (err) => {
-    console.error('MQTT Connection Error:', err);
+    console.log('MQTT Connection Error - check if broker is available');
     if (!res.headersSent) {
-      res.status(500).send({ message: 'Failed to connect to MQTT broker', error: err.message });
+      res.status(200).send({ message: 'Failed to connect to MQTT broker, using Firebase sync only', error: err.message });
     }
     client.end();
     client = null;
@@ -56,17 +56,29 @@ app.post('/publish', (req, res) => {
   }
 
   if (!client || !client.connected) {
-    return res.status(500).send({ message: 'MQTT client is not connected' });
+    // Change to 200 status with message instead of error 500
+    // This makes the client more resilient since it can continue
+    return res.status(200).send({ message: 'MQTT client is not connected, message not sent' });
   }
 
-  console.log(`Trying to publish to ${topic}: ${message}`);
+  // Only log important messages or add filtering here if needed
+  // Check if this is a power command or emergency message
+  const isImportant = topic.includes('power') || topic.includes('emergency') || message === 'ON' || message === 'OFF';
+  if (isImportant) {
+    console.log(`Publishing to ${topic}: ${message}`);
+  }
 
   client.publish(topic, message, (err) => {
     if (err) {
-      console.error(`Failed to publish to ${topic}:`, err);
+      console.log(`Failed to publish to ${topic}`);
       return res.status(500).send({ message: 'Failed to publish message', error: err.message });
     }
-    console.log(`Published to ${topic}: ${message}`);
+    
+    // Avoid excessive logging
+    if (isImportant) {
+      console.log(`Successfully published to ${topic}: ${message}`);
+    }
+    
     res.status(200).send({ message: `Successfully published to ${topic}` });
   });
 });
@@ -83,4 +95,19 @@ app.get('/status', (req, res) => {
         return res.status(200).json({ status: 'connected' });
     }
     return res.status(200).json({ status: 'disconnected' });
+});
+
+// Root endpoint for health check
+app.get('/', (req, res) => {
+    res.status(200).send({
+        status: 'Server is running',
+        message: 'TamizhAruvi MQTT proxy server is operational',
+        endpoints: ['/connect', '/disconnect', '/publish', '/status']
+    });
+});
+
+// Start the server
+app.listen(port, () => {
+    console.log(`TamizhAruvi server running on port ${port}`);
+    console.log(`Server time: ${new Date().toISOString()}`);
 });

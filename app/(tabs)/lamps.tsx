@@ -1,5 +1,7 @@
 import { LampButton } from '@/src/components/LampButton';
 import { useConnection } from '@/src/context/ConnectionContext';
+import { publish } from '@/src/services/api';
+import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
 import { StatusBar } from 'expo-status-bar';
@@ -24,30 +26,35 @@ export default function OilLampsScreen() {
     { id: 5, isOn: false, isPending: false },
   ]);
 
-  // Load device state on mount and when connected
+  // Load device state on mount and subscribe to Firebase updates
   useEffect(() => {
-    const loadDeviceState = async () => {
-      if (!isConnected) return;
-      try {
-        const state = await getDeviceState();
-        if (state.lamps) {
-          setLamps(prev => prev.map(lamp => ({
-            ...lamp,
-            isOn: state.lamps[`lamp${lamp.id}`] === 'ON',
-          })));
+    const unsubscribeFunctions: (() => void)[] = [];
+
+    // Subscribe to each lamp state
+    for (let i = 1; i <= 5; i++) {
+      const unsubscribe = FirebaseService.subscribeToDeviceState(
+        `tamizhAruvi/lamps/lamp${i}`,
+        (value) => {
+          const isOn = value === 'ON';
+          setLamps(prev => prev.map(lamp => 
+            lamp.id === i ? { ...lamp, isOn, isPending: false } : lamp
+          ));
         }
-      } catch (error) {
-        console.error('Failed to load lamps state:', error);
-      }
+      );
+      unsubscribeFunctions.push(unsubscribe);
+    }
+
+    return () => {
+      unsubscribeFunctions.forEach(unsub => unsub());
     };
-    loadDeviceState();
-  }, [isConnected]);
+  }, []);
 
   const handleLampToggle = async (id: number) => {
     if (!isUIEnabled(isConnected)) return;
 
     const currentLamp = lamps.find(lamp => lamp.id === id);
     const newStatus = !currentLamp?.isOn;
+    const statusText = newStatus ? 'ON' : 'OFF';
     
     // Optimistic update
     setLamps(prev => prev.map(lamp => 
@@ -55,7 +62,12 @@ export default function OilLampsScreen() {
     ));
 
     try {
-      await controlDevice('lamps', `lamp${id}`, newStatus ? 'ON' : 'OFF');
+      // Update Firebase state (this will sync across all devices)
+      await FirebaseService.setDeviceState(`tamizhAruvi/lamps/lamp${id}`, statusText);
+      
+      // Send MQTT command for hardware control
+      await publish(`tamizhAruvi/lamps/lamp${id}`, statusText);
+      
       setLamps(prev => prev.map(lamp => 
         lamp.id === id ? { ...lamp, isPending: false } : lamp
       ));
@@ -71,11 +83,20 @@ export default function OilLampsScreen() {
   const handleAllLampsToggle = async (turnOn: boolean) => {
     if (!isUIEnabled(isConnected)) return;
 
+    const statusText = turnOn ? 'ON' : 'OFF';
+
     // Optimistic update
     setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: turnOn, isPending: true })));
 
     try {
-      await controlDevice('lamps', 'all', turnOn ? 'ON' : 'OFF');
+      // Update Firebase state for all lamps (this will sync across all devices)
+      const promises = [];
+      for (let i = 1; i <= 5; i++) {
+        promises.push(FirebaseService.setDeviceState(`tamizhAruvi/lamps/lamp${i}`, statusText));
+        promises.push(publish(`tamizhAruvi/lamps/lamp${i}`, statusText));
+      }
+      
+      await Promise.all(promises);
       setLamps(prev => prev.map(lamp => ({ ...lamp, isPending: false })));
     } catch (error) {
       console.error('Failed to toggle all lamps:', error);
