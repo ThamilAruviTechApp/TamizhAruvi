@@ -47,9 +47,10 @@ export default function BackstageScreen() {
     const unsubscribeBrightness = FirebaseService.backstage.subscribeBrightness((value) => {
       if (value !== null) {
         const parsedValue = parseInt(value);
-        // Only update if we have a valid brightness value (not 0 or NaN)
-        if (!isNaN(parsedValue) && parsedValue > 0) {
-          setLedState(prev => ({ ...prev, brightness: parsedValue }));
+        // Update if we have any valid brightness value
+        if (!isNaN(parsedValue)) {
+          const boundedValue = Math.max(0, Math.min(100, parsedValue));
+          setLedState(prev => ({ ...prev, brightness: boundedValue }));
         }
       }
     });
