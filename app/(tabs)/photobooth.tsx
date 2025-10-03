@@ -2,7 +2,7 @@ import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
 import { useConnection } from '@/src/context/ConnectionContext';
 import { useDebounce } from '@/src/hooks/useDebounce';
-import { controlDevice, getDeviceState } from '@/src/services/api';
+import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
 import { StatusBar } from 'expo-status-bar';
@@ -38,49 +38,70 @@ export default function PhotoBoothScreen() {
 
   const debouncedBrightness = useDebounce(photoBoothState.brightness, 250);
 
-  // Load device state on mount and when connected
+  // Subscribe to Firebase real-time updates for multi-user sync
   useEffect(() => {
-    const loadDeviceState = async () => {
-      if (!isConnected) return;
+    const unsubscribePower = FirebaseService.photobooth.subscribePower((value) => {
+      if (value !== null) {
+        setPhotoBoothState(prev => ({ ...prev, isOn: value === 'ON' }));
+      }
+    });
+
+    const unsubscribeBrightness = FirebaseService.photobooth.subscribeBrightness((value) => {
+      if (value !== null) {
+        setPhotoBoothState(prev => ({ ...prev, brightness: parseInt(value) || 75 }));
+      }
+    });
+
+    const unsubscribePattern = FirebaseService.photobooth.subscribePattern((value) => {
+      if (value !== null) {
+        setPhotoBoothState(prev => ({ ...prev, pattern: value }));
+      }
+    });
+
+    const unsubscribeSync = FirebaseService.subscribeToDeviceState('tamizhAruvi/photobooth/sync', (value) => {
+      if (value !== null) {
+        setPhotoBoothState(prev => ({ ...prev, syncWithBackstage: value === 'ON' }));
+      }
+    });
+
+    // Load initial state
+    const loadInitialState = async () => {
       try {
-        const state = await getDeviceState();
-        if (state.photobooth) {
-          setPhotoBoothState({
-            isOn: state.photobooth.power === 'ON',
-            brightness: state.photobooth.brightness || 75,
-            pattern: state.photobooth.pattern || 'photo_solid',
-            syncWithBackstage: state.photobooth.sync === 'ON',
-          });
-        }
+        const power = await FirebaseService.getDeviceState('tamizhAruvi/photobooth/power');
+        const brightness = await FirebaseService.getDeviceState('tamizhAruvi/photobooth/brightness');
+        const pattern = await FirebaseService.getDeviceState('tamizhAruvi/photobooth/pattern');
+        const sync = await FirebaseService.getDeviceState('tamizhAruvi/photobooth/sync');
+        
+        setPhotoBoothState({
+          isOn: power === 'ON',
+          brightness: brightness ? parseInt(brightness) : 75,
+          pattern: pattern || 'photo_solid',
+          syncWithBackstage: sync === 'ON',
+        });
       } catch (error) {
-        console.error('Failed to load photobooth state:', error);
+        console.error('Failed to load initial photobooth state:', error);
       }
     };
-    loadDeviceState();
-  }, [isConnected]);
+    
+    loadInitialState();
+
+    return () => {
+      unsubscribePower();
+      unsubscribeBrightness();
+      unsubscribePattern();
+      unsubscribeSync();
+    };
+  }, []);
 
   // Send brightness updates when debounced value changes
   useEffect(() => {
-    const updateBrightness = async () => {
-      if (!isUIEnabled(isConnected) || !photoBoothState.isOn) return;
-      try {
-        await controlDevice('photobooth', 'brightness', debouncedBrightness);
-      } catch (error) {
-        console.error('Failed to update photobooth brightness:', error);
-      }
-    };
-    updateBrightness();
+    if (!isUIEnabled(isConnected) || !photoBoothState.isOn) return;
+    FirebaseService.photobooth.setBrightness(debouncedBrightness);
   }, [debouncedBrightness, photoBoothState.isOn, isConnected]);
 
-  const handlePowerToggle = async (value: boolean) => {
+  const handlePowerToggle = (value: boolean) => {
     if (!isUIEnabled(isConnected)) return;
-    setPhotoBoothState(prev => ({ ...prev, isOn: value }));
-    try {
-      await controlDevice('photobooth', 'power', value ? 'ON' : 'OFF');
-    } catch (error) {
-      console.error('Failed to toggle photobooth power:', error);
-      setPhotoBoothState(prev => ({ ...prev, isOn: !value }));
-    }
+    FirebaseService.photobooth.setPower(value ? 'ON' : 'OFF');
   };
 
   const handleBrightnessChange = (brightness: number) => {
@@ -88,48 +109,22 @@ export default function PhotoBoothScreen() {
     setPhotoBoothState(prev => ({ ...prev, brightness }));
   };
 
-  const handlePatternChange = async (pattern: string) => {
+  const handlePatternChange = (pattern: string) => {
     if (!isUIEnabled(isConnected)) return;
-    setPhotoBoothState(prev => ({ ...prev, pattern }));
-    try {
-      await controlDevice('photobooth', 'pattern', pattern);
-    } catch (error) {
-      console.error('Failed to update photobooth pattern:', error);
-      setPhotoBoothState(prev => ({ ...prev, pattern: prev.pattern }));
-    }
+    FirebaseService.photobooth.setPattern(pattern);
   };
 
-  const handleSyncToggle = async (value: boolean) => {
+  const handleSyncToggle = (value: boolean) => {
     if (!isUIEnabled(isConnected)) return;
-    setPhotoBoothState(prev => ({ ...prev, syncWithBackstage: value }));
-    try {
-      await controlDevice('photobooth', 'sync', value ? 'ON' : 'OFF');
-    } catch (error) {
-      console.error('Failed to toggle photobooth sync:', error);
-      setPhotoBoothState(prev => ({ ...prev, syncWithBackstage: !value }));
-    }
+    FirebaseService.photobooth.setSync(value ? 'ON' : 'OFF');
   };
 
-  const handleReset = async () => {
+  const handleReset = () => {
     if (!isUIEnabled(isConnected)) return;
-    const initialState = {
-      isOn: false,
-      brightness: 75,
-      pattern: 'photo_solid',
-      syncWithBackstage: false,
-    };
-    setPhotoBoothState(initialState);
-    
-    try {
-      await Promise.all([
-        controlDevice('photobooth', 'power', 'OFF'),
-        controlDevice('photobooth', 'brightness', initialState.brightness),
-        controlDevice('photobooth', 'pattern', initialState.pattern),
-        controlDevice('photobooth', 'sync', 'OFF'),
-      ]);
-    } catch (error) {
-      console.error('Failed to reset photobooth:', error);
-    }
+    FirebaseService.photobooth.setPower('OFF');
+    FirebaseService.photobooth.setBrightness(75);
+    FirebaseService.photobooth.setPattern('photo_solid');
+    FirebaseService.photobooth.setSync('OFF');
   };
 
   return (

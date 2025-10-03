@@ -1,6 +1,5 @@
 import { LampButton } from '@/src/components/LampButton';
 import { useConnection } from '@/src/context/ConnectionContext';
-import { controlDevice, getDeviceState } from '@/src/services/api';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
 import { StatusBar } from 'expo-status-bar';

@@ -2,7 +2,7 @@ import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
 import { useConnection } from '@/src/context/ConnectionContext';
 import { useDebounce } from '@/src/hooks/useDebounce';
-import { controlDevice, getDeviceState } from '@/src/services/api';
+import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
 import { StatusBar } from 'expo-status-bar';
@@ -36,49 +36,61 @@ export default function BackstageScreen() {
 
   const debouncedBrightness = useDebounce(ledState.brightness, 250);
 
-  // Load device state on mount and when connected
+  // Subscribe to Firebase real-time updates for multi-user sync
   useEffect(() => {
-    const loadDeviceState = async () => {
-      if (!isConnected) return;
+    const unsubscribePower = FirebaseService.backstage.subscribePower((value) => {
+      if (value !== null) {
+        setLedState(prev => ({ ...prev, isOn: value === 'ON' }));
+      }
+    });
+
+    const unsubscribeBrightness = FirebaseService.backstage.subscribeBrightness((value) => {
+      if (value !== null) {
+        setLedState(prev => ({ ...prev, brightness: parseInt(value) || 50 }));
+      }
+    });
+
+    const unsubscribePattern = FirebaseService.subscribeToDeviceState('tamizhAruvi/backstage/pattern', (value) => {
+      if (value !== null) {
+        setLedState(prev => ({ ...prev, pattern: value }));
+      }
+    });
+
+    // Load initial state
+    const loadInitialState = async () => {
       try {
-        const state = await getDeviceState();
-        if (state.backstage) {
-          setLedState({
-            isOn: state.backstage.power === 'ON',
-            brightness: state.backstage.brightness || 50,
-            pattern: state.backstage.pattern || 'solid',
-          });
-        }
+        const power = await FirebaseService.getDeviceState('kirus-108light/strip1');
+        const brightness = await FirebaseService.getDeviceState('kirus-108light/brightness1');
+        const pattern = await FirebaseService.getDeviceState('tamizhAruvi/backstage/pattern');
+        
+        setLedState({
+          isOn: power === 'ON',
+          brightness: brightness ? parseInt(brightness) : 50,
+          pattern: pattern || 'solid',
+        });
       } catch (error) {
-        console.error('Failed to load backstage state:', error);
+        console.error('Failed to load initial backstage state:', error);
       }
     };
-    loadDeviceState();
-  }, [isConnected]);
+    
+    loadInitialState();
+
+    return () => {
+      unsubscribePower();
+      unsubscribeBrightness();
+      unsubscribePattern();
+    };
+  }, []);
 
   // Send brightness updates when debounced value changes
   useEffect(() => {
-    const updateBrightness = async () => {
-      if (!isUIEnabled(isConnected) || !ledState.isOn) return;
-      try {
-        await controlDevice('backstage', 'brightness', debouncedBrightness);
-      } catch (error) {
-        console.error('Failed to update backstage brightness:', error);
-      }
-    };
-    updateBrightness();
+    if (!isUIEnabled(isConnected) || !ledState.isOn) return;
+    FirebaseService.backstage.setBrightness(debouncedBrightness);
   }, [debouncedBrightness, ledState.isOn, isConnected]);
 
-  const handlePowerToggle = async (value: boolean) => {
+  const handlePowerToggle = (value: boolean) => {
     if (!isUIEnabled(isConnected)) return;
-    setLedState(prev => ({ ...prev, isOn: value }));
-    try {
-      await controlDevice('backstage', 'power', value ? 'ON' : 'OFF');
-    } catch (error) {
-      console.error('Failed to toggle backstage power:', error);
-      // Revert on error
-      setLedState(prev => ({ ...prev, isOn: !value }));
-    }
+    FirebaseService.backstage.setPower(value ? 'ON' : 'OFF');
   };
 
   const handleBrightnessChange = (brightness: number) => {
@@ -86,16 +98,9 @@ export default function BackstageScreen() {
     setLedState(prev => ({ ...prev, brightness }));
   };
 
-  const handlePatternChange = async (pattern: string) => {
+  const handlePatternChange = (pattern: string) => {
     if (!isUIEnabled(isConnected)) return;
-    setLedState(prev => ({ ...prev, pattern }));
-    try {
-      await controlDevice('backstage', 'pattern', pattern);
-    } catch (error) {
-      console.error('Failed to update backstage pattern:', error);
-      // Revert on error
-      setLedState(prev => ({ ...prev, pattern: prev.pattern }));
-    }
+    FirebaseService.backstage.setPattern(pattern);
   };
 
   return (
