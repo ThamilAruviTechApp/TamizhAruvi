@@ -66,7 +66,7 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
       setLocalValue(newValue);
       setLastEmittedValue(newValue);
     }
-  }, [brightness, value]);
+  }, [brightness, value, localValue]);
 
   return (
     <View style={styles.container}>
@@ -91,8 +91,12 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
             handleValueChange(val);
           }, 100); // 100ms debounce
         }}
-        // Still keep onSlidingComplete for final value update
-        onSlidingComplete={() => handleValueChange(localValue)}
+        // When sliding is complete, ensure the value is persisted
+        onSlidingComplete={(val) => {
+          // Make sure we're using the final value from the slider event
+          setLocalValue(val);
+          handleValueChange(val);
+        }}
         minimumValue={minimumValue ?? min}
         maximumValue={maximumValue ?? max}
         step={step}

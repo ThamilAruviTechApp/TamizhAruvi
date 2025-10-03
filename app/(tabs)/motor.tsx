@@ -35,8 +35,12 @@ export default function MotorScreen() {
     const speedUnsubscribe = FirebaseService.subscribeToDeviceState(
       'tamizhAruvi/motor/speed',
       (value) => {
-        const speed = parseInt(value || '0');
-        setMotorState(prev => ({ ...prev, speed }));
+        if (value !== null) {
+          const parsedSpeed = parseInt(value);
+          if (!isNaN(parsedSpeed)) {
+            setMotorState(prev => ({ ...prev, speed: parsedSpeed }));
+          }
+        }
       }
     );
     unsubscribeFunctions.push(speedUnsubscribe);
@@ -88,22 +92,26 @@ export default function MotorScreen() {
 
   const handleDirectionChange = async (direction: 'forward' | 'reverse' | 'stop') => {
     if (!isUIEnabled(isConnected)) return;
-    const isRunning = direction !== 'stop' && motorState.speed > 0;
+    // Always set a fixed speed for simplicity when direction changes
+    const fixedSpeed = direction !== 'stop' ? 75 : 0;
+    const isRunning = direction !== 'stop';
     const powerStatus = isRunning ? 'ON' : 'OFF';
     
-    setMotorState(prev => ({ ...prev, direction, isRunning }));
+    setMotorState(prev => ({ ...prev, direction, isRunning, speed: fixedSpeed }));
     
     try {
       // Update Firebase state (syncs across devices)
       await Promise.all([
         FirebaseService.setDeviceState('tamizhAruvi/motor/direction', direction),
         FirebaseService.setDeviceState('tamizhAruvi/motor/power', powerStatus),
+        FirebaseService.setDeviceState('tamizhAruvi/motor/speed', fixedSpeed.toString()),
       ]);
       
       // Send MQTT commands for hardware control
       await Promise.all([
         publish('tamizhAruvi/motor/direction', direction),
         publish('tamizhAruvi/motor/power', powerStatus),
+        publish('tamizhAruvi/motor/speed', fixedSpeed.toString()),
       ]);
     } catch (error) {
       console.error('Failed to update motor direction:', error);

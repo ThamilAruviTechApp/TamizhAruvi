@@ -48,7 +48,11 @@ export default function PhotoBoothScreen() {
 
     const unsubscribeBrightness = FirebaseService.photobooth.subscribeBrightness((value) => {
       if (value !== null) {
-        setPhotoBoothState(prev => ({ ...prev, brightness: parseInt(value) || 75 }));
+        const parsedValue = parseInt(value);
+        // Only update if we have a valid brightness value (not 0 or NaN)
+        if (!isNaN(parsedValue) && parsedValue > 0) {
+          setPhotoBoothState(prev => ({ ...prev, brightness: parsedValue }));
+        }
       }
     });
 
