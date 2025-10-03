@@ -7,7 +7,7 @@ import {
   SliderTrack,
   Text
 } from '@gluestack-ui/themed';
-import React, { useState } from 'react';
+import React from 'react';
 import { View } from 'react-native';
 import { Theme } from '../utils/theme';
 
@@ -34,11 +34,11 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
   max = 100,
   step = 1,
 }) => {
-  const [localValue, setLocalValue] = useState(value || brightness);
+  // Use the prop value directly instead of local state
+  const currentValue = value || brightness;
 
   const handleValueChange = (newValue: number) => {
     const boundedValue = Math.round(Math.max(min, Math.min(max, newValue)));
-    setLocalValue(boundedValue);
     if (onBrightnessChange) onBrightnessChange(boundedValue);
     if (onValueChange) onValueChange(boundedValue);
   };
@@ -50,11 +50,11 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
           {label}
         </Text>
         <Text style={{ color: Theme.colors.primary, fontSize: 16, fontWeight: 'bold' }}>
-          {Math.round(localValue)}%
+          {Math.round(currentValue)}%
         </Text>
       </HStack>
       <Slider
-        value={localValue}
+        value={currentValue}
         onChange={handleValueChange}
         minValue={min}
         maxValue={max}
@@ -69,14 +69,15 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
         <SliderThumb
           style={{
             backgroundColor: disabled ? Theme.colors.gray : Theme.colors.primary,
-            padding: 3,
+            padding: 8,
+            width: 36,
             borderWidth: 1,
             borderColor: Theme.colors.white,
           }}
         >
           <MaterialIcons 
             name="brightness-medium" 
-            size={16} 
+            size={19} 
             color={Theme.colors.white}
           />
         </SliderThumb>
