@@ -60,7 +60,9 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
         maxValue={max}
         step={step}
         isDisabled={disabled}
-      >
+        borderRadius="full"
+        borderWidth={2}
+        borderColor={Theme.colors.border}>
         <SliderTrack style={{ backgroundColor: Theme.colors.border }}>
           <SliderFilledTrack 
             style={{ backgroundColor: disabled ? Theme.colors.gray : Theme.colors.primary }}
