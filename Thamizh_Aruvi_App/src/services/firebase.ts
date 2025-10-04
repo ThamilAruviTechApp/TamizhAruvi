@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { get, getDatabase, onValue, ref, set } from 'firebase/database';
+import { publishStageCommand } from './api';
 
 // Firebase configuration
 const firebaseConfig = {
@@ -17,18 +18,74 @@ const app = initializeApp(firebaseConfig);
 const database = getDatabase(app);
 
 // Device state management with Firebase Realtime DB
-// Topics are stored as keys, values as strings (e.g., 'ON', 'OFF', '50', etc.)
+interface StageState {
+  sequence: number;
+  effect: number;
+  brightness: number;
+  speed: number;
+  timestamp: number;
+}
 
 export const FirebaseService = {
-  // Write device state to Firebase (and optionally publish to MQTT)
+  // Write stage state to Firebase and publish to MQTT
+  setStageState: async (state: Omit<StageState, 'timestamp'>, publishToMqtt = true) => {
+    try {
+      const stateRef = ref(database, 'stageState');
+      const snapshot = await get(stateRef);
+      
+      // Only update if any value has changed or doesn't exist yet
+      let shouldUpdate = true;
+      if (snapshot.exists()) {
+        const currentState = snapshot.val() as StageState;
+        if (currentState.sequence === state.sequence &&
+            currentState.effect === state.effect &&
+            currentState.brightness === state.brightness &&
+            currentState.speed === state.speed) {
+          shouldUpdate = false;
+          console.log('Firebase: Stage state unchanged, skipping update');
+        }
+      }
+      
+      if (shouldUpdate) {
+        // Store in Firebase
+        await set(stateRef, {
+          ...state,
+          timestamp: Date.now()
+        });
+        
+        console.log('Firebase: Updated stage state', state);
+      }
+
+      // Always publish to MQTT if requested, regardless of Firebase update
+      if (publishToMqtt) {
+        await publishStageCommand(state);
+      }
+    } catch (error) {
+      console.log('Firebase setStageState error - will retry on next update');
+    }
+  },
+
+  // Subscribe to stage state changes
+  subscribeToStageState: (callback: (state: StageState | null) => void) => {
+    const stateRef = ref(database, 'stageState');
+    
+    return onValue(stateRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const state = snapshot.val() as StageState;
+        callback(state);
+      } else {
+        callback(null);
+      }
+    });
+  },
+
+  // Legacy device state management
   setDeviceState: async (topic: string, value: string, publishToMqtt = true) => {
     try {
-      // Check current value first
       const topicKey = topic.replace(/\//g, '_');
       const topicRef = ref(database, `deviceStates/${topicKey}`);
       const snapshot = await get(topicRef);
       
-      // Only update if value has changed or doesn't exist yet
       let shouldUpdate = true;
       if (snapshot.exists()) {
         const currentData = snapshot.val();
@@ -39,7 +96,6 @@ export const FirebaseService = {
       }
       
       if (shouldUpdate) {
-        // Store in Firebase with topic as key
         await set(topicRef, {
           value,
           timestamp: Date.now(),
@@ -47,23 +103,10 @@ export const FirebaseService = {
         });
         
         console.log(`Firebase: Set ${topic} = ${value}`);
-        
-        // Also update the local cache to prevent duplicate notifications
         FirebaseService._previousValues[topicKey] = value;
-      }
-
-      // Always publish to MQTT if requested, regardless of Firebase update
-      // because hardware control might still need the command
-      if (publishToMqtt) {
-        await fetch('https://tamizh-aruvi.vercel.app/publish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ topic, message: value })
-        });
       }
     } catch (error) {
       console.log('Firebase setDeviceState error - will retry on next update');
-      // Don't throw the error - allows app to continue functioning even with Firebase issues
     }
   },
 
@@ -91,18 +134,16 @@ export const FirebaseService = {
     const topicRef = ref(database, `deviceStates/${topic.replace(/\//g, '_')}`);
     const topicKey = topic.replace(/\//g, '_');
     
-    const unsubscribe = onValue(topicRef, (snapshot) => {
+    return onValue(topicRef, (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
         const newValue = data.value;
         const previousValue = FirebaseService._previousValues[topicKey];
         
-        // Only trigger callback and log if the value has actually changed
         if (newValue !== previousValue) {
           FirebaseService._previousValues[topicKey] = newValue;
           callback(newValue);
           
-          // Only log important topics (lamps, motor controls, etc.) or filter as needed
           if (topic.includes('power') || topic.includes('emergency')) {
             console.log(`Firebase: ${topic} changed to ${newValue} (was: ${previousValue ?? 'unset'})`);
           }
@@ -114,9 +155,6 @@ export const FirebaseService = {
         }
       }
     });
-
-    // Return unsubscribe function (which Firebase provides directly)
-    return unsubscribe;
   },
 
   // Store previous all-states hash for change detection
@@ -126,21 +164,18 @@ export const FirebaseService = {
   subscribeToAllDeviceStates: (callback: (states: Record<string, string>) => void) => {
     const allStatesRef = ref(database, 'deviceStates');
     
-    const unsubscribe = onValue(allStatesRef, (snapshot) => {
+    return onValue(allStatesRef, (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
         const states: Record<string, string> = {};
         
-        // Convert Firebase keys back to MQTT topics and extract values
         Object.entries(data).forEach(([key, value]: [string, any]) => {
           const topic = key.replace(/_/g, '/');
           states[topic] = value.value;
         });
         
-        // Calculate a simple hash of all values to detect changes
         const statesHash = JSON.stringify(states);
         
-        // Only trigger callback if states have actually changed
         if (statesHash !== FirebaseService._previousAllStatesHash) {
           FirebaseService._previousAllStatesHash = statesHash;
           callback(states);
@@ -150,9 +185,6 @@ export const FirebaseService = {
         callback({});
       }
     });
-
-    // Return unsubscribe function (which Firebase provides directly)
-    return unsubscribe;
   },
 
   // Helper functions for specific device types
@@ -200,6 +232,14 @@ export const FirebaseService = {
     setPattern: (pattern: string) => 
       FirebaseService.setDeviceState('tamizhAruvi/backstage/pattern', pattern),
     
+    // New method for unified stage control
+    setStage: (sequence: number, effect: number, brightness: number, speed: number) =>
+      FirebaseService.setStageState({ sequence, effect, brightness, speed }),
+
+    // Subscribe to unified stage state
+    subscribeStage: (callback: (state: StageState | null) => void) =>
+      FirebaseService.subscribeToStageState(callback),
+    
     subscribePower: (callback: (state: string | null) => void) =>
       FirebaseService.subscribeToDeviceState('kirus-108light/strip1', callback),
     
@@ -222,10 +262,5 @@ export const FirebaseService = {
     
     subscribeSpeed: (callback: (speed: string | null) => void) =>
       FirebaseService.subscribeToDeviceState('tamizhAruvi/motor/speed', callback),
-    
-    subscribeDirection: (callback: (direction: string | null) => void) =>
-      FirebaseService.subscribeToDeviceState('tamizhAruvi/motor/direction', callback),
-  },
+  }
 };
-
-export default FirebaseService;

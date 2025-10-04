@@ -2,6 +2,13 @@ const API_BASE_URL = 'https://tamizh-aruvi.vercel.app';
 
 type MqttStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
+interface StageCommand {
+  sequence: number;  // 0, 1, 2, 3
+  effect: number;    // pattern number
+  brightness: number; // 0-255
+  speed: number;     // 0-100
+}
+
 // Rate-limited logging to reduce console spam
 const logCache = {
   lastMqttErrorTime: 0,
@@ -82,8 +89,8 @@ export const disconnect = async (): Promise<{ message: string }> => {
 // State management is now handled by Firebase Realtime Database.
 // Use Firebase service methods for state sync and simple publish() for MQTT hardware control.
 
-// Simple publish function for MQTT hardware control
-export const publish = async (topic: string, message: string): Promise<{ message: string }> => {
+// Simple publish function for MQTT hardware control with new payload format
+export const publishStageCommand = async (command: StageCommand): Promise<{ message: string }> => {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 second timeout for publish
@@ -93,14 +100,17 @@ export const publish = async (topic: string, message: string): Promise<{ message
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ topic, message }),
+      body: JSON.stringify({ 
+        topic: 'ta25stage/command',
+        message: JSON.stringify(command)
+      }),
       signal: controller.signal,
     });
     
     clearTimeout(timeoutId);
     
     if (!response.ok) {
-      logMqttError(`Failed to publish to ${topic}, hardware control may not work`);
+      logMqttError(`Failed to publish stage command, hardware control may not work`);
       return { message: 'Publish failed (MQTT server unavailable)' };
     }
     
@@ -108,7 +118,7 @@ export const publish = async (topic: string, message: string): Promise<{ message
     logCache.consecutiveErrors = 0;
     return response.json();
   } catch (error) {
-    logMqttError(`Could not publish to ${topic}, hardware control unavailable`);
+    logMqttError(`Could not publish stage command, hardware control unavailable`);
     return { message: 'Publish failed (MQTT server unavailable)' };
   }
 };

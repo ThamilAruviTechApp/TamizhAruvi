@@ -1,5 +1,6 @@
 import { BrightnessSlider } from '@/src/components/BrightnessSlider';
-import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
+import { PatternPicker } from '@/src/components/PatternPicker';
+import { SequenceButtons } from '@/src/components/SequenceButtons';
 import { useConnection } from '@/src/context/ConnectionContext';
 import { useDebounce } from '@/src/hooks/useDebounce';
 import { FirebaseService } from '@/src/services/firebase';
@@ -10,10 +11,20 @@ import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+interface Pattern {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+}
+
 interface BackstageLEDState {
   isOn: boolean;
   brightness: number;
   pattern: string;
+  speed: number;
+  sequence: number;
+  effect: number;
 }
 
 const LED_PATTERNS: Pattern[] = [
@@ -32,11 +43,26 @@ export default function BackstageScreen() {
     isOn: false,
     brightness: 50,
     pattern: 'solid',
+    speed: 50,
+    sequence: 0,
+    effect: 0,
   });
 
-  const debouncedBrightness = useDebounce(ledState.brightness, 250);
+  const debouncedState = useDebounce(ledState, 250);
 
-  // Subscribe to Firebase real-time updates for multi-user sync
+  // Send command to backstage LED when state changes
+  useEffect(() => {
+    if (!isUIEnabled(isConnected) || !debouncedState.isOn) return;
+
+    FirebaseService.backstage.setStage(
+      debouncedState.sequence,
+      debouncedState.effect,
+      debouncedState.brightness,
+      debouncedState.speed
+    );
+  }, [debouncedState, isConnected]);
+
+  // Subscribe to state updates
   useEffect(() => {
     const unsubscribePower = FirebaseService.backstage.subscribePower((value) => {
       if (value !== null) {
@@ -47,7 +73,6 @@ export default function BackstageScreen() {
     const unsubscribeBrightness = FirebaseService.backstage.subscribeBrightness((value) => {
       if (value !== null) {
         const parsedValue = parseInt(value);
-        // Update if we have any valid brightness value
         if (!isNaN(parsedValue)) {
           const boundedValue = Math.max(0, Math.min(100, parsedValue));
           setLedState(prev => ({ ...prev, brightness: boundedValue }));
@@ -55,9 +80,32 @@ export default function BackstageScreen() {
       }
     });
 
-    const unsubscribePattern = FirebaseService.subscribeToDeviceState('tamizhAruvi/backstage/pattern', (value) => {
+    // Cleanup
+    return () => {
+      unsubscribePower();
+      unsubscribeBrightness();
+    };
+  }, []);
+
+  // Load initial state
+  useEffect(() => {
+    // Subscribe to unified stage state
+    const unsubscribeStage = FirebaseService.backstage.subscribeStage((state) => {
+      if (state !== null) {
+        setLedState(prev => ({
+          ...prev,
+          sequence: state.sequence,
+          effect: state.effect,
+          brightness: state.brightness,
+          speed: state.speed,
+        }));
+      }
+    });
+
+    // Subscribe to power state
+    const unsubscribePower = FirebaseService.backstage.subscribePower((value) => {
       if (value !== null) {
-        setLedState(prev => ({ ...prev, pattern: value }));
+        setLedState(prev => ({ ...prev, isOn: value === 'ON' }));
       }
     });
 
@@ -65,14 +113,10 @@ export default function BackstageScreen() {
     const loadInitialState = async () => {
       try {
         const power = await FirebaseService.getDeviceState('kirus-108light/strip1');
-        const brightness = await FirebaseService.getDeviceState('kirus-108light/brightness1');
-        const pattern = await FirebaseService.getDeviceState('tamizhAruvi/backstage/pattern');
-        
-        setLedState({
+        setLedState(prev => ({
+          ...prev,
           isOn: power === 'ON',
-          brightness: brightness ? parseInt(brightness) : 50,
-          pattern: pattern || 'solid',
-        });
+        }));
       } catch (error) {
         console.error('Failed to load initial backstage state:', error);
       }
@@ -81,31 +125,71 @@ export default function BackstageScreen() {
     loadInitialState();
 
     return () => {
+      unsubscribeStage();
       unsubscribePower();
-      unsubscribeBrightness();
-      unsubscribePattern();
     };
   }, []);
 
-  // Send brightness updates when debounced value changes
-  useEffect(() => {
-    if (!isUIEnabled(isConnected) || !ledState.isOn) return;
-    FirebaseService.backstage.setBrightness(debouncedBrightness);
-  }, [debouncedBrightness, ledState.isOn, isConnected]);
-
+  // Event handlers for UI interactions
   const handlePowerToggle = (value: boolean) => {
     if (!isUIEnabled(isConnected)) return;
+    setLedState(prev => ({ ...prev, isOn: value }));
+    
+    // Update legacy power state
     FirebaseService.backstage.setPower(value ? 'ON' : 'OFF');
   };
 
   const handleBrightnessChange = (brightness: number) => {
     if (!isUIEnabled(isConnected)) return;
     setLedState(prev => ({ ...prev, brightness }));
+    if (ledState.isOn) {
+      FirebaseService.backstage.setStage(
+        ledState.sequence,
+        ledState.effect,
+        brightness,
+        ledState.speed
+      );
+    }
   };
 
-  const handlePatternChange = (pattern: string) => {
+  const handleEffectChange = (pattern: string) => {
     if (!isUIEnabled(isConnected)) return;
-    FirebaseService.backstage.setPattern(pattern);
+    const effect = parseInt(pattern) || 0;
+    setLedState(prev => ({ ...prev, effect }));
+    if (ledState.isOn) {
+      FirebaseService.backstage.setStage(
+        ledState.sequence,
+        effect,
+        ledState.brightness,
+        ledState.speed
+      );
+    }
+  };
+
+  const handleSpeedChange = (speed: number) => {
+    if (!isUIEnabled(isConnected)) return;
+    setLedState(prev => ({ ...prev, speed }));
+    if (ledState.isOn) {
+      FirebaseService.backstage.setStage(
+        ledState.sequence,
+        ledState.effect,
+        ledState.brightness,
+        speed
+      );
+    }
+  };
+
+  const handleSequenceSelect = (sequence: number) => {
+    if (!isUIEnabled(isConnected)) return;
+    setLedState(prev => ({ ...prev, sequence }));
+    if (ledState.isOn) {
+      FirebaseService.backstage.setStage(
+        sequence,
+        ledState.effect,
+        ledState.brightness,
+        ledState.speed
+      );
+    }
   };
 
   return (
@@ -131,9 +215,18 @@ export default function BackstageScreen() {
             />
           </View>
           <View style={styles.sliderControlRow}>
+            <Text style={styles.controlLabel}>Brightness</Text>
             <BrightnessSlider
               brightness={ledState.brightness}
               onBrightnessChange={handleBrightnessChange}
+              disabled={!isUIEnabled(isConnected) || !ledState.isOn}
+            />
+          </View>
+          <View style={styles.sliderControlRow}>
+            <Text style={styles.controlLabel}>Speed</Text>
+            <BrightnessSlider
+              brightness={ledState.speed}
+              onBrightnessChange={handleSpeedChange}
               disabled={!isUIEnabled(isConnected) || !ledState.isOn}
             />
           </View>
@@ -144,8 +237,18 @@ export default function BackstageScreen() {
           <Text style={styles.cardTitle}>LED Pattern</Text>
           <PatternPicker
             patterns={LED_PATTERNS}
-            selectedPattern={ledState.pattern}
-            onSelectPattern={handlePatternChange}
+            selectedPattern={ledState.effect.toString()}
+            onSelectPattern={handleEffectChange}
+            disabled={!isUIEnabled(isConnected) || !ledState.isOn}
+          />
+        </View>
+
+        {/* Sequence Selector */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Sequences</Text>
+          <SequenceButtons
+            activeSequence={ledState.sequence}
+            onSelectSequence={handleSequenceSelect}
             disabled={!isUIEnabled(isConnected) || !ledState.isOn}
           />
         </View>
@@ -161,6 +264,15 @@ export default function BackstageScreen() {
           </Text>
           <Text style={styles.statusText}>
             Pattern: {LED_PATTERNS.find(p => p.id === ledState.pattern)?.name || 'N/A'}
+          </Text>
+          <Text style={styles.statusText}>
+            Speed: {ledState.speed}%
+          </Text>
+          <Text style={styles.statusText}>
+            Sequence: {ledState.sequence}
+          </Text>
+          <Text style={styles.statusText}>
+            Effect: {ledState.effect}
           </Text>
           <Text style={styles.statusText}>
             Connection: {isConnected ? 'Connected' : 'Disconnected'}
