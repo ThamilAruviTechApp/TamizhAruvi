@@ -74,10 +74,7 @@ app.post('/publish', (req, res) => {
       return res.status(500).send({ message: 'Failed to publish message', error: err.message });
     }
     
-    // Avoid excessive logging
-    if (isImportant) {
-      console.log(`Successfully published to ${topic}: ${message}`);
-    }
+    console.log(`Successfully published to ${topic}: ${message}`);
     
     res.status(200).send({ message: `Successfully published to ${topic}` });
   });
