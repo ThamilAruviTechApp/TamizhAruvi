@@ -18,12 +18,12 @@ interface PhotoBoothState {
 }
 
 const PHOTO_PATTERNS: Pattern[] = [
-  { id: 'photo_solid', name: 'Solid', description: 'Solid backlight', icon: '💡' },
-  { id: 'photo_warm', name: 'Warm', description: 'Warm white light', icon: '🔥' },
-  { id: 'photo_cool', name: 'Cool', description: 'Cool white light', icon: '❄️' },
-  { id: 'photo_soft', name: 'Soft', description: 'Soft diffused light', icon: '☁️' },
-  { id: 'photo_gradient', name: 'Gradient', description: 'Color gradient', icon: '🌅' },
-  { id: 'photo_party', name: 'Party', description: 'Party mode colors', icon: '🎉' },
+  { id: '0', name: 'Solid', description: 'Solid brightness', icon: '💡' },
+  { id: '1', name: 'Breathing', description: 'Sine wave fade in/out', icon: '🌊' },
+  { id: '2', name: 'Wave', description: 'Chase effect across regions', icon: '➰' },
+  { id: '3', name: 'Pulse', description: 'Quick on/off pulses', icon: '⚡' },
+  { id: '4', name: 'Fade In', description: 'Gradual fade in', icon: '🌅' },
+  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '�' },
 ];
 
 export default function PhotoBoothScreen() {
@@ -32,7 +32,7 @@ export default function PhotoBoothScreen() {
   const [photoBoothState, setPhotoBoothState] = useState<PhotoBoothState>({
     isOn: false,
     brightness: 75,
-    pattern: 'photo_solid',
+    pattern: '0',
     syncWithBackstage: false,
   });
 

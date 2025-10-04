@@ -17,12 +17,12 @@ interface BackstageLEDState {
 }
 
 const LED_PATTERNS: Pattern[] = [
-  { id: 'solid', name: 'Pattern 1', description: 'Solid color', icon: '🌙' },
-  { id: 'pulse', name: 'Pattern 2', description: 'Gentle pulsing', icon: '🌙' },
-  { id: 'rainbow', name: 'Pattern 3', description: 'Color cycling', icon: '🌙' },
-  { id: 'strobe', name: 'Pattern 4', description: 'Fast flashing', icon: '🌙' },
-  { id: 'fade', name: 'Pattern 5', description: 'Smooth fading', icon: '🌙' },
-  { id: 'chase', name: 'Pattern 6', description: 'Sequential lighting', icon: '🌙' },
+  { id: '0', name: 'Solid', description: 'Solid brightness', icon: '💡' },
+  { id: '1', name: 'Breathing', description: 'Sine wave fade in/out', icon: '�' },
+  { id: '2', name: 'Wave', description: 'Chase effect across regions', icon: '➰' },
+  { id: '3', name: 'Pulse', description: 'Quick on/off pulses', icon: '⚡' },
+  { id: '4', name: 'Fade In', description: 'Gradual fade in', icon: '�' },
+  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '�' },
 ];
 
 export default function BackstageScreen() {

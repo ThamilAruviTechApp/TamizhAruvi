@@ -53,7 +53,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
           <StatusBar 
-            style={colorScheme === 'dark' ? 'dark' : 'light'} 
+            style={colorScheme === 'dark' ? 'light' : 'dark'} 
             backgroundColor={colorScheme === 'dark' ? '#000000' : '#ffffff'}
             translucent={Platform.OS === 'android'}
           />

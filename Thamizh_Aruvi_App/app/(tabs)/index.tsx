@@ -77,7 +77,6 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Tamizh Aruvi</Text>
-            <Text style={styles.subtitle}>Control Panel</Text>
           </View>
         </View>
 
@@ -168,13 +167,12 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.background,
   },
   scrollContent: {
-    padding: Theme.spacing.md,
+    padding: Theme.spacing.lg,
     paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
   },
   header: {
     alignItems: 'center',
     marginBottom: Theme.spacing.xl,
-    paddingTop: Theme.spacing.md,
   },
   title: {
     fontSize: Theme.fonts.size.display,
