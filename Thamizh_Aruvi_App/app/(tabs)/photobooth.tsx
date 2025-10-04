@@ -119,11 +119,6 @@ export default function PhotoBoothScreen() {
     FirebaseService.photobooth.setPattern(pattern);
   };
 
-  const handleSyncToggle = (value: boolean) => {
-    if (!isUIEnabled(isConnected)) return;
-    FirebaseService.photobooth.setSync(value ? 'ON' : 'OFF');
-  };
-
   const handleReset = () => {
     if (!isUIEnabled(isConnected)) return;
     FirebaseService.photobooth.setPower('OFF');
@@ -199,12 +194,6 @@ export default function PhotoBoothScreen() {
           </Text>
           <Text style={styles.statusText}>
             Brightness: {photoBoothState.brightness}%
-          </Text>
-          <Text style={styles.statusText}>
-            Pattern: {PHOTO_PATTERNS.find(p => p.id === photoBoothState.pattern)?.name || 'N/A'}
-          </Text>
-          <Text style={styles.statusText}>
-            Sync: {photoBoothState.syncWithBackstage ? 'Enabled' : 'Disabled'}
           </Text>
           <Text style={styles.statusText}>
             Connection: {isConnected ? 'Connected' : 'Disconnected'}
