@@ -1,17 +1,17 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { GluestackUIProvider } from '@gluestack-ui/themed';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useColorScheme as useNativeColorScheme } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -32,6 +32,8 @@ export default function RootLayout() {
     ...FontAwesome.font,
   });
 
+  const colorScheme = useNativeColorScheme();
+
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
@@ -50,17 +52,28 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <GluestackUIProvider>
-          <StatusBar style="auto" translucent={Platform.OS === 'android'} />
-          <RootLayoutNav />
-        </GluestackUIProvider>
+          <StatusBar 
+            style={colorScheme === 'dark' ? 'dark' : 'light'} 
+            backgroundColor={colorScheme === 'dark' ? '#000000' : '#ffffff'}
+            translucent={Platform.OS === 'android'}
+          />
+          <RootLayoutNav colorScheme={colorScheme} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
 
-function RootLayoutNav() {
-  const colorScheme = useNativeColorScheme();
+interface RootLayoutNavProps {
+  colorScheme: ReturnType<typeof useNativeColorScheme>;
+}
+
+function RootLayoutNav({ colorScheme }: RootLayoutNavProps) {
+  useEffect(() => {
+    if (Platform.OS === 'android') {
+      // Set both status bar and navigation bar colors based on theme
+      SystemUI.setBackgroundColorAsync(colorScheme === 'dark' ? '#000000' : '#ffffff');
+    }
+  }, [colorScheme]);
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>

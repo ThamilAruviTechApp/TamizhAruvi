@@ -1,9 +1,8 @@
-import { connect, disconnect, getStatus, publish } from '@/src/services/api';
+import { connect, disconnect, getStatus } from '@/src/services/api';
 import { Theme } from '@/src/utils/theme';
-import { MqttTopics } from '@/src/utils/topics';
 import { Link } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -55,11 +54,6 @@ export default function HomeScreen() {
       setConnectionStatus('disconnected');
     }
   };
-  
-  const handleEmergencyStop = useCallback(() => {
-    console.log('🛑 Emergency Stop Triggered');
-    publish(MqttTopics.SYSTEM.EMERGENCY_STOP, 'TRIGGERED');
-  }, []);
 
   const getConnectionStatusColor = () => {
     switch (connectionStatus) {
@@ -85,9 +79,6 @@ export default function HomeScreen() {
             <Text style={styles.title}>Tamizh Aruvi</Text>
             <Text style={styles.subtitle}>Control Panel</Text>
           </View>
-          <TouchableOpacity style={styles.settingsButton}>
-            <Text style={styles.settingsIcon}>⚙️</Text>
-          </TouchableOpacity>
         </View>
 
         {/* Connection Status */}
@@ -132,20 +123,18 @@ export default function HomeScreen() {
             <Link href="/lamps" asChild>
               <TouchableOpacity style={styles.actionCard}>
                 <View style={[styles.actionIcon, { backgroundColor: Theme.colors.warning }]}>
-                  <Text style={styles.actionEmoji}>�</Text>
+                  <Text style={styles.actionEmoji}>🪔</Text>
                 </View>
-                <Text style={styles.actionTitle}>Oil Lamps</Text>
-                <Text style={styles.actionDescription}>Control traditional lighting</Text>
+                <Text style={styles.actionTitle}>Lamps</Text>
               </TouchableOpacity>
             </Link>
 
             <Link href="/backstage" asChild>
               <TouchableOpacity style={styles.actionCard}>
                 <View style={[styles.actionIcon, { backgroundColor: Theme.colors.info }]}>
-                  <Text style={styles.actionEmoji}>🌈</Text>
+                  <Text style={styles.actionEmoji}>🪟</Text>
                 </View>
                 <Text style={styles.actionTitle}>Backstage LEDs</Text>
-                <Text style={styles.actionDescription}>Stage lighting effects</Text>
               </TouchableOpacity>
             </Link>
 
@@ -155,32 +144,19 @@ export default function HomeScreen() {
                   <Text style={styles.actionEmoji}>⚙️</Text>
                 </View>
                 <Text style={styles.actionTitle}>Launch Motor</Text>
-                <Text style={styles.actionDescription}>Book launch mechanism</Text>
               </TouchableOpacity>
             </Link>
 
             <Link href="/photobooth" asChild>
               <TouchableOpacity style={styles.actionCard}>
                 <View style={[styles.actionIcon, { backgroundColor: Theme.colors.accent }]}>
-                  <Text style={styles.actionEmoji}>�</Text>
+                  <Text style={styles.actionEmoji}>📸</Text>
                 </View>
                 <Text style={styles.actionTitle}>Photo Booth</Text>
-                <Text style={styles.actionDescription}>Perfect lighting setup</Text>
               </TouchableOpacity>
             </Link>
           </View>
         </View>
-
-        {/* Emergency Stop */}
-        <TouchableOpacity 
-          style={styles.emergencyButton}
-          onPress={handleEmergencyStop}
-        >
-          <Text style={styles.emergencyText}>EMERGENCY STOP</Text>
-          <Text style={styles.emergencySubtext}>Stops all devices immediately</Text>
-        </TouchableOpacity>
-
-
       </ScrollView>
     </SafeAreaView>
   );
@@ -206,7 +182,6 @@ const styles = StyleSheet.create({
     fontFamily: Theme.fonts.family.regular,
     color: Theme.colors.primary,
     textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
   },
   subtitle: {
     fontSize: Theme.fonts.size.xl,
