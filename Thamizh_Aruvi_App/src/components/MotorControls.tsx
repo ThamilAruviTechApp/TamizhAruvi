@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Theme } from '../utils/theme';
 
 export interface MotorControlsProps {
@@ -9,7 +9,6 @@ export interface MotorControlsProps {
   isRunning: boolean;
   onSpeedChange: (speed: number) => void;
   onDirectionChange: (direction: 'forward' | 'reverse' | 'stop') => void;
-  onEmergencyStop: () => void;
   style?: any;
   disabled?: boolean;
 }
@@ -20,29 +19,10 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
   isRunning,
   onSpeedChange,
   onDirectionChange,
-  onEmergencyStop,
   style,
   disabled = false,
 }) => {
   const [isLongPressing, setIsLongPressing] = useState(false);
-
-  const handleEmergencyStop = () => {
-    Alert.alert(
-      'Emergency Stop',
-      'Are you sure you want to stop the motor immediately?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'STOP',
-          style: 'destructive',
-          onPress: onEmergencyStop,
-        },
-      ]
-    );
-  };
 
   const getButtonStyles = (dir: 'forward' | 'reverse' | 'stop') => {
     const isActive = direction === dir;
@@ -92,9 +72,7 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
   };
 
   return (
-    <View style={[styles.container, style]}>
-      <Text style={styles.title}>Motor Controls</Text>
-      
+    <View style={[styles.container, style]}>      
       {/* Direction Indicator */}
       <View style={styles.statusIndicator}>
         <Text style={[
@@ -125,7 +103,7 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
         >
           <Ionicons 
             name="chevron-up-circle" 
-            size={48} 
+            size={40} 
             color={direction === 'forward' ? Theme.colors.white : Theme.colors.text} 
           />
           <Text style={[
@@ -147,7 +125,7 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
         >
           <Ionicons 
             name="stop-circle" 
-            size={48} 
+            size={40} 
             color={direction === 'stop' ? Theme.colors.white : Theme.colors.text} 
           />
           <Text style={[
@@ -174,7 +152,7 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
         >
           <Ionicons 
             name="chevron-down-circle" 
-            size={48} 
+            size={40} 
             color={direction === 'reverse' ? Theme.colors.white : Theme.colors.text} 
           />
           <Text style={[
@@ -185,25 +163,6 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
           </Text>
         </TouchableOpacity>
       </View>
-
-      {/* We've removed the old status section since we have the indicator at the top */}
-
-      {/* Emergency Stop */}
-      <TouchableOpacity
-        style={[styles.emergencyButton, disabled && styles.disabledButton]}
-        onPress={() => !disabled && handleEmergencyStop()}
-        onLongPress={() => !disabled && handleEmergencyStop()}
-        onPressIn={() => setIsLongPressing(true)}
-        onPressOut={() => setIsLongPressing(false)}
-        activeOpacity={0.8}
-        accessibilityLabel="Emergency stop"
-        accessibilityHint="Tap to stop motor immediately"
-        accessibilityRole="button"
-        disabled={disabled}
-      >
-        <Ionicons name="alert-circle" size={32} color={Theme.colors.white} />
-        <Text style={styles.emergencyText}>EMERGENCY STOP</Text>
-      </TouchableOpacity>
     </View>
   );
 };
@@ -215,20 +174,11 @@ const styles = StyleSheet.create({
     borderRadius: Theme.borderRadius.lg,
     ...Theme.shadows.md,
   },
-  title: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    textAlign: 'center',
-    marginBottom: Theme.spacing.md,
-  },
   statusIndicator: {
     backgroundColor: Theme.colors.surfaceSecondary,
     borderRadius: Theme.borderRadius.lg,
     paddingVertical: Theme.spacing.md,
     paddingHorizontal: Theme.spacing.md,
-    marginVertical: Theme.spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

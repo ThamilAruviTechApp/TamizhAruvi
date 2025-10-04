@@ -23,7 +23,7 @@ const PHOTO_PATTERNS: Pattern[] = [
   { id: '2', name: 'Wave', description: 'Chase effect across regions', icon: '➰' },
   { id: '3', name: 'Pulse', description: 'Quick on/off pulses', icon: '⚡' },
   { id: '4', name: 'Fade In', description: 'Gradual fade in', icon: '🌅' },
-  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '�' },
+  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '🌇' },
 ];
 
 export default function PhotoBoothScreen() {

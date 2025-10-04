@@ -44,8 +44,8 @@ export const BrightnessSlider: React.FC<BrightnessSliderProps> = ({
   };
 
   return (
-    <View style={{ backgroundColor: Theme.colors.white, padding: 16, borderRadius: Theme.borderRadius.lg }}>
-      <HStack style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+    <View style={{ backgroundColor: Theme.colors.white, padding: 4, borderRadius: Theme.borderRadius.lg }}>
+      <HStack style={{ justifyContent: 'space-between', marginBottom: 6 }}>
         <Text style={{ color: Theme.colors.textSecondary, fontSize: 16 }}>
           {label}
         </Text>

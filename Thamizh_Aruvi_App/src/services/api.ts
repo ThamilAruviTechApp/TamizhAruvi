@@ -85,9 +85,36 @@ export const disconnect = async (): Promise<{ message: string }> => {
   }
 };
 
-// Note: Complex controlDevice and getDeviceState functions removed.
-// State management is now handled by Firebase Realtime Database.
-// Use Firebase service methods for state sync and simple publish() for MQTT hardware control.
+// Regular publish function for individual MQTT topics (used by motor, photobooth, etc.)
+export const publish = async (topic: string, message: string): Promise<{ message: string }> => {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 second timeout for publish
+    
+    const response = await fetch(`${API_BASE_URL}/publish`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ topic, message }),
+      signal: controller.signal,
+    });
+    
+    clearTimeout(timeoutId);
+    
+    if (!response.ok) {
+      logMqttError(`Failed to publish to ${topic}, hardware control may not work`);
+      return { message: 'Publish failed (MQTT server unavailable)' };
+    }
+    
+    // Reset consecutive error count on success
+    logCache.consecutiveErrors = 0;
+    return response.json();
+  } catch (error) {
+    logMqttError(`Could not publish to ${topic}, hardware control unavailable`);
+    return { message: 'Publish failed (MQTT server unavailable)' };
+  }
+};
 
 // Simple publish function for MQTT hardware control with new payload format
 export const publishStageCommand = async (command: StageCommand): Promise<{ message: string }> => {

@@ -224,13 +224,13 @@ export const FirebaseService = {
 
   backstage: {
     setPower: (state: 'ON' | 'OFF') => 
-      FirebaseService.setDeviceState('kirus-108light/strip1', state),
+      FirebaseService.setDeviceState('ta25stage/command/enable', state),
     
     setBrightness: (brightness: number) => 
-      FirebaseService.setDeviceState('kirus-108light/brightness1', brightness.toString()),
+      FirebaseService.setDeviceState('ta25stage/command/brightness', brightness.toString()),
     
     setPattern: (pattern: string) => 
-      FirebaseService.setDeviceState('tamizhAruvi/backstage/pattern', pattern),
+      FirebaseService.setDeviceState('ta25stage/command/pattern', pattern),
     
     // New method for unified stage control
     setStage: (sequence: number, effect: number, brightness: number, speed: number) =>
@@ -241,10 +241,10 @@ export const FirebaseService = {
       FirebaseService.subscribeToStageState(callback),
     
     subscribePower: (callback: (state: string | null) => void) =>
-      FirebaseService.subscribeToDeviceState('kirus-108light/strip1', callback),
+      FirebaseService.subscribeToDeviceState('ta25stage/command/enable', callback),
     
     subscribeBrightness: (callback: (brightness: string | null) => void) =>
-      FirebaseService.subscribeToDeviceState('kirus-108light/brightness1', callback),
+      FirebaseService.subscribeToDeviceState('ta25stage/command/brightness', callback),
   },
 
   motor: {

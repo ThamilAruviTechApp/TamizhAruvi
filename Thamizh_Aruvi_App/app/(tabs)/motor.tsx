@@ -85,65 +85,51 @@ export default function MotorScreen() {
     updateSpeed();
   }, [debouncedSpeed, isConnected]);
 
-  const handleSpeedChange = (speed: number) => {
+  const handleSpeedChange = async (speed: number) => {
     if (!isUIEnabled(isConnected)) return;
     setMotorState(prev => ({ ...prev, speed }));
+    
+    try {
+      // Send MQTT command for immediate hardware control
+      await publish('tamizhAruvi/motor/speed', speed.toString());
+      
+      // Update Firebase state (syncs across devices)
+      await FirebaseService.setDeviceState('tamizhAruvi/motor/speed', speed.toString());
+    } catch (error) {
+      console.error('Failed to update motor speed:', error);
+    }
   };
 
   const handleDirectionChange = async (direction: 'forward' | 'reverse' | 'stop') => {
     if (!isUIEnabled(isConnected)) return;
-    // Always set a fixed speed for simplicity when direction changes
-    const fixedSpeed = direction !== 'stop' ? 75 : 0;
-    const isRunning = direction !== 'stop';
-    const powerStatus = isRunning ? 'ON' : 'OFF';
-    
-    setMotorState(prev => ({ ...prev, direction, isRunning, speed: fixedSpeed }));
-    
+    setMotorState(prev => ({ 
+      ...prev, 
+      direction,
+      isRunning: direction !== 'stop',
+      speed: direction === 'stop' ? 0 : prev.speed
+    }));
+
     try {
+      // Send MQTT commands for immediate hardware control
+      await Promise.all([
+        publish('tamizhAruvi/motor/direction', direction),
+        publish('tamizhAruvi/motor/command', direction.toUpperCase()),
+        // If stopping, also set speed to 0
+        ...(direction === 'stop' ? [publish('tamizhAruvi/motor/speed', '0')] : []),
+      ]);
+
       // Update Firebase state (syncs across devices)
       await Promise.all([
         FirebaseService.setDeviceState('tamizhAruvi/motor/direction', direction),
-        FirebaseService.setDeviceState('tamizhAruvi/motor/power', powerStatus),
-        FirebaseService.setDeviceState('tamizhAruvi/motor/speed', fixedSpeed.toString()),
-      ]);
-      
-      // Send MQTT commands for hardware control
-      await Promise.all([
-        publish('tamizhAruvi/motor/direction', direction),
-        publish('tamizhAruvi/motor/power', powerStatus),
-        publish('tamizhAruvi/motor/speed', fixedSpeed.toString()),
+        FirebaseService.setDeviceState('tamizhAruvi/motor/status', direction === 'stop' ? 'STOPPED' : 'RUNNING'),
+        // If stopping, also update speed to 0
+        ...(direction === 'stop' ? [FirebaseService.setDeviceState('tamizhAruvi/motor/speed', '0')] : []),
       ]);
     } catch (error) {
       console.error('Failed to update motor direction:', error);
-      // Revert on error
-      setMotorState(prev => ({ ...prev, direction: prev.direction, isRunning: prev.isRunning }));
     }
   };
 
-  const handleEmergencyStop = async () => {
-    if (!isUIEnabled(isConnected)) return;
-    setMotorState({ speed: 0, direction: 'stop', isRunning: false });
-    
-    try {
-      // Update Firebase state (syncs across devices)
-      await Promise.all([
-        FirebaseService.setDeviceState('tamizhAruvi/motor/speed', '0'),
-        FirebaseService.setDeviceState('tamizhAruvi/motor/direction', 'stop'),
-        FirebaseService.setDeviceState('tamizhAruvi/motor/power', 'OFF'),
-        FirebaseService.setDeviceState('tamizhAruvi/motor/emergency_stop', 'TRIGGERED'),
-      ]);
-      
-      // Send MQTT commands for hardware control
-      await Promise.all([
-        publish('tamizhAruvi/motor/speed', '0'),
-        publish('tamizhAruvi/motor/direction', 'stop'),
-        publish('tamizhAruvi/motor/power', 'OFF'),
-        publish('tamizhAruvi/motor/emergency_stop', 'TRIGGERED'),
-      ]);
-    } catch (error) {
-      console.error('Failed to emergency stop motor:', error);
-    }
-  };
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
@@ -160,16 +146,12 @@ export default function MotorScreen() {
           isRunning={motorState.isRunning}
           onSpeedChange={handleSpeedChange}
           onDirectionChange={handleDirectionChange}
-          onEmergencyStop={handleEmergencyStop}
           disabled={!isUIEnabled(isConnected)}
         />
 
         {/* Status Display */}
         <View style={styles.statusCard}>
           <Text style={styles.statusTitle}>Motor Status</Text>
-          <Text style={styles.statusText}>
-            Speed: {motorState.speed}%
-          </Text>
           <Text style={styles.statusText}>
             Direction: {motorState.direction}
           </Text>
@@ -199,7 +181,6 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    marginBottom: Theme.spacing.lg,
   },
   title: {
     fontSize: Theme.fonts.size.title,

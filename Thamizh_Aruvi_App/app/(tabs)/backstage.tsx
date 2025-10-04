@@ -29,11 +29,11 @@ interface BackstageLEDState {
 
 const LED_PATTERNS: Pattern[] = [
   { id: '0', name: 'Solid', description: 'Solid brightness', icon: '💡' },
-  { id: '1', name: 'Breathing', description: 'Sine wave fade in/out', icon: '�' },
+  { id: '1', name: 'Breathing', description: 'Sine wave fade in/out', icon: '🌊' },
   { id: '2', name: 'Wave', description: 'Chase effect across regions', icon: '➰' },
   { id: '3', name: 'Pulse', description: 'Quick on/off pulses', icon: '⚡' },
-  { id: '4', name: 'Fade In', description: 'Gradual fade in', icon: '�' },
-  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '�' },
+  { id: '4', name: 'Fade In', description: 'Gradual fade in', icon: '🌅' },
+  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '🌇' },
 ];
 
 export default function BackstageScreen() {
@@ -112,7 +112,7 @@ export default function BackstageScreen() {
     // Load initial state
     const loadInitialState = async () => {
       try {
-        const power = await FirebaseService.getDeviceState('kirus-108light/strip1');
+        const power = await FirebaseService.getDeviceState('ta25stage/command/enable');
         setLedState(prev => ({
           ...prev,
           isOn: power === 'ON',
@@ -198,14 +198,13 @@ export default function BackstageScreen() {
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={styles.title}>Backstage LEDs</Text>
-          <Text style={styles.subtitle}>Control the backstage LED strips</Text>
         </View>
 
         {/* Main Controls */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Main Controls</Text>
           <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Power</Text>
+            <Text style={styles.controlLabel}>Enable/Disable</Text>
             <Switch
               value={ledState.isOn}
               onValueChange={handlePowerToggle}
@@ -215,7 +214,6 @@ export default function BackstageScreen() {
             />
           </View>
           <View style={styles.sliderControlRow}>
-            <Text style={styles.controlLabel}>Brightness</Text>
             <BrightnessSlider
               brightness={ledState.brightness}
               onBrightnessChange={handleBrightnessChange}
@@ -223,8 +221,8 @@ export default function BackstageScreen() {
             />
           </View>
           <View style={styles.sliderControlRow}>
-            <Text style={styles.controlLabel}>Speed</Text>
             <BrightnessSlider
+              label='Speed'
               brightness={ledState.speed}
               onBrightnessChange={handleSpeedChange}
               disabled={!isUIEnabled(isConnected) || !ledState.isOn}
@@ -257,16 +255,10 @@ export default function BackstageScreen() {
         <View style={styles.card}>
           <Text style={styles.statusTitle}>Backstage LED Status</Text>
           <Text style={styles.statusText}>
-            Power: {ledState.isOn ? 'On' : 'Off'}
-          </Text>
-          <Text style={styles.statusText}>
             Brightness: {ledState.brightness}%
           </Text>
           <Text style={styles.statusText}>
-            Pattern: {LED_PATTERNS.find(p => p.id === ledState.pattern)?.name || 'N/A'}
-          </Text>
-          <Text style={styles.statusText}>
-            Speed: {ledState.speed}%
+            Speed: {ledState.speed}
           </Text>
           <Text style={styles.statusText}>
             Sequence: {ledState.sequence}
@@ -332,11 +324,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Theme.spacing.sm,
   },
   sliderControlRow: {
     alignItems: 'stretch',
-    marginBottom: Theme.spacing.sm,
   },
   controlLabel: {
     fontSize: Theme.fonts.size.md,
