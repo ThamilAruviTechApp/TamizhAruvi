@@ -4,8 +4,9 @@ import { publish } from '@/src/services/api';
 import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
+import { MqttTopics } from '@/src/utils/topics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,104 +18,112 @@ interface LampState {
 
 export default function OilLampsScreen() {
   const { isConnected } = useConnection();
-  
-  const [lamps, setLamps] = useState<LampState[]>([
-    { id: 1, isOn: false, isPending: false },
-    { id: 2, isOn: false, isPending: false },
-    { id: 3, isOn: false, isPending: false },
-    { id: 4, isOn: false, isPending: false },
-    { id: 5, isOn: false, isPending: false },
-  ]);
 
-  // Load device state on mount and subscribe to Firebase updates
+  const [lamps, setLamps] = useState<LampState[]>(
+    Array.from({ length: 9 }, (_, i) => ({
+      id: i + 1,
+      isOn: false,
+      isPending: false,
+    }))
+  );
+
+  const isFirstLoad = useRef(true);
+
+  // Subscribe to Firebase state changes
   useEffect(() => {
     const unsubscribeFunctions: (() => void)[] = [];
 
-    // Subscribe to each lamp state
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 9; i++) {
       const unsubscribe = FirebaseService.subscribeToDeviceState(
         `tamizhAruvi/lamps/lamp${i}`,
         (value) => {
+          if (isFirstLoad.current) return;
           const isOn = value === 'ON';
-          setLamps(prev => prev.map(lamp => 
-            lamp.id === i ? { ...lamp, isOn, isPending: false } : lamp
-          ));
+          setLamps((prev) =>
+            prev.map((lamp) =>
+              lamp.id === i ? { ...lamp, isOn, isPending: false } : lamp
+            )
+          );
         }
       );
       unsubscribeFunctions.push(unsubscribe);
     }
 
-    return () => {
-      unsubscribeFunctions.forEach(unsub => unsub());
-    };
+    isFirstLoad.current = false;
+
+    return () => unsubscribeFunctions.forEach((unsub) => unsub());
   }, []);
 
+  // Toggle a single lamp
   const handleLampToggle = async (id: number) => {
     if (!isUIEnabled(isConnected)) return;
 
-    const currentLamp = lamps.find(lamp => lamp.id === id);
+    const currentLamp = lamps.find((lamp) => lamp.id === id);
     const newStatus = !currentLamp?.isOn;
     const statusText = newStatus ? 'ON' : 'OFF';
-    
-    // Optimistic update
-    setLamps(prev => prev.map(lamp => 
-      lamp.id === id ? { ...lamp, isOn: newStatus, isPending: true } : lamp
-    ));
+
+    // Optimistic UI update
+    setLamps((prev) =>
+      prev.map((lamp) =>
+        lamp.id === id ? { ...lamp, isOn: newStatus, isPending: true } : lamp
+      )
+    );
 
     try {
-      // Update Firebase state (this will sync across all devices)
+      // Update Firebase
       await FirebaseService.setDeviceState(`tamizhAruvi/lamps/lamp${id}`, statusText);
-      
-      // Send MQTT command for hardware control
-      await publish(`tamizhAruvi/lamps/lamp${id}`, statusText);
-      
-      setLamps(prev => prev.map(lamp => 
-        lamp.id === id ? { ...lamp, isPending: false } : lamp
-      ));
+      // Update MQTT
+      await publish(MqttTopics.LAMPS.POWER(id), statusText);
+
+      // Remove pending
+      setLamps((prev) =>
+        prev.map((lamp) =>
+          lamp.id === id ? { ...lamp, isPending: false } : lamp
+        )
+      );
     } catch (error) {
       console.error(`Failed to toggle lamp ${id}:`, error);
-      // Revert on error
-      setLamps(prev => prev.map(lamp => 
-        lamp.id === id ? { ...lamp, isOn: !newStatus, isPending: false } : lamp
-      ));
+      // Revert UI
+      setLamps((prev) =>
+        prev.map((lamp) =>
+          lamp.id === id ? { ...lamp, isOn: !newStatus, isPending: false } : lamp
+        )
+      );
     }
   };
 
+  // Toggle all lamps
   const handleAllLampsToggle = async (turnOn: boolean) => {
     if (!isUIEnabled(isConnected)) return;
 
     const statusText = turnOn ? 'ON' : 'OFF';
-
-    // Optimistic update
-    setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: turnOn, isPending: true })));
+    setLamps((prev) => prev.map((lamp) => ({ ...lamp, isOn: turnOn, isPending: true })));
 
     try {
-      // Update Firebase state for all lamps (this will sync across all devices)
       const promises = [];
-      for (let i = 1; i <= 5; i++) {
+      for (let i = 1; i <= 9; i++) {
         promises.push(FirebaseService.setDeviceState(`tamizhAruvi/lamps/lamp${i}`, statusText));
-        promises.push(publish(`tamizhAruvi/lamps/lamp${i}`, statusText));
+        promises.push(publish(MqttTopics.LAMPS.POWER(i), statusText));
       }
-      
       await Promise.all(promises);
-      setLamps(prev => prev.map(lamp => ({ ...lamp, isPending: false })));
+
+      setLamps((prev) => prev.map((lamp) => ({ ...lamp, isPending: false })));
     } catch (error) {
       console.error('Failed to toggle all lamps:', error);
-      // Revert on error
-      setLamps(prev => prev.map(lamp => ({ ...lamp, isOn: !turnOn, isPending: false })));
+      setLamps((prev) => prev.map((lamp) => ({ ...lamp, isOn: !turnOn, isPending: false })));
     }
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
+    <SafeAreaView style={styles.container}>
       <StatusBar style="auto" />
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={styles.title}>Oil Lamps</Text>
           <Text style={styles.subtitle}>Control traditional lighting</Text>
         </View>
 
-        {/* Group Controls */}
+        {/* Group Buttons */}
         <View style={styles.groupControls}>
           <TouchableOpacity
             style={[styles.groupButton, styles.allOnButton]}
@@ -123,7 +132,6 @@ export default function OilLampsScreen() {
           >
             <Text style={styles.groupButtonText}>All ON</Text>
           </TouchableOpacity>
-          
           <TouchableOpacity
             style={[styles.groupButton, styles.allOffButton]}
             onPress={() => handleAllLampsToggle(false)}
@@ -133,63 +141,109 @@ export default function OilLampsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Individual Lamp Controls in Semicircle Layout */}
-        <View style={styles.lampsContainer}>
-          <View style={styles.topRow}>
+        {/* Tree Layout */}
+        <View style={styles.treeContainer}>
+          {/* Row 1: Single centered */}
+          <View style={styles.centeredRow}>
             <LampButton
-              id={1}
+              id={lamps[0].id}
               isOn={lamps[0].isOn}
-              onToggle={() => handleLampToggle(1)}
+              onToggle={() => handleLampToggle(lamps[0].id)}
               isPending={lamps[0].isPending}
-              size={90}
-              style={styles.lampPosition}
+              size={85}
             />
+          </View>
+          <View style={styles.verticalBranch} />
+
+          {/* Row 2: Horizontal pair */}
+          <View style={styles.rowContainer}>
             <LampButton
-              id={2}
+              id={lamps[1].id}
               isOn={lamps[1].isOn}
-              onToggle={() => handleLampToggle(2)}
+              onToggle={() => handleLampToggle(lamps[1].id)}
               isPending={lamps[1].isPending}
-              size={90}
-              style={styles.lampPosition}
+              size={85}
             />
-          </View>
-          
-          <View style={styles.middleRow}>
+            <View style={styles.horizontalBranch} />
             <LampButton
-              id={3}
+              id={lamps[2].id}
               isOn={lamps[2].isOn}
-              onToggle={() => handleLampToggle(3)}
+              onToggle={() => handleLampToggle(lamps[2].id)}
               isPending={lamps[2].isPending}
-              size={90}
-              style={styles.lampPosition}
-            />
-            <LampButton
-              id={5}
-              isOn={lamps[4].isOn}
-              onToggle={() => handleLampToggle(5)}
-              isPending={lamps[4].isPending}
-              size={90}
-              style={styles.lampPosition}
+              size={85}
             />
           </View>
-          
-          <View style={styles.bottomRow}>
+          <View style={styles.verticalBranch} />
+
+          {/* Row 3: Single centered */}
+          <View style={styles.centeredRow}>
             <LampButton
-              id={4}
+              id={lamps[3].id}
               isOn={lamps[3].isOn}
-              onToggle={() => handleLampToggle(4)}
+              onToggle={() => handleLampToggle(lamps[3].id)}
               isPending={lamps[3].isPending}
-              size={90}
-              style={styles.lampPosition}
+              size={85}
+            />
+          </View>
+          <View style={styles.verticalBranch} />
+
+          {/* Row 4: Horizontal pair */}
+          <View style={styles.rowContainer}>
+            <LampButton
+              id={lamps[4].id}
+              isOn={lamps[4].isOn}
+              onToggle={() => handleLampToggle(lamps[4].id)}
+              isPending={lamps[4].isPending}
+              size={85}
+            />
+            <View style={styles.horizontalBranch} />
+            <LampButton
+              id={lamps[5].id}
+              isOn={lamps[5].isOn}
+              onToggle={() => handleLampToggle(lamps[5].id)}
+              isPending={lamps[5].isPending}
+              size={85}
+            />
+          </View>
+          <View style={styles.verticalBranch} />
+
+          {/* Row 5: Single centered */}
+          <View style={styles.centeredRow}>
+            <LampButton
+              id={lamps[6].id}
+              isOn={lamps[6].isOn}
+              onToggle={() => handleLampToggle(lamps[6].id)}
+              isPending={lamps[6].isPending}
+              size={85}
+            />
+          </View>
+          <View style={styles.verticalBranch} />
+
+          {/* Row 6: Horizontal pair */}
+          <View style={styles.rowContainer}>
+            <LampButton
+              id={lamps[7].id}
+              isOn={lamps[7].isOn}
+              onToggle={() => handleLampToggle(lamps[7].id)}
+              isPending={lamps[7].isPending}
+              size={85}
+            />
+            <View style={styles.horizontalBranch} />
+            <LampButton
+              id={lamps[8].id}
+              isOn={lamps[8].isOn}
+              onToggle={() => handleLampToggle(lamps[8].id)}
+              isPending={lamps[8].isPending}
+              size={85}
             />
           </View>
         </View>
 
-        {/* Status Display */}
+        {/* Status Card */}
         <View style={styles.statusCard}>
           <Text style={styles.statusTitle}>Lamp Status</Text>
           <Text style={styles.statusText}>
-            Active: {lamps.filter(lamp => lamp.isOn).length} of 5 lamps
+            Active: {lamps.filter((lamp) => lamp.isOn).length} of 9 lamps
           </Text>
           <Text style={styles.statusText}>
             Connection: {isConnected ? 'Connected' : 'Disconnected'}
@@ -201,21 +255,13 @@ export default function OilLampsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Theme.colors.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
+  container: { flex: 1, backgroundColor: Theme.colors.background },
   content: {
+    alignItems: 'center',
     padding: Theme.spacing.md,
     paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
   },
-  header: {
-    alignItems: 'center',
-    marginBottom: Theme.spacing.xl,
-  },
+  header: { alignItems: 'center', marginBottom: Theme.spacing.xl },
   title: {
     fontSize: Theme.fonts.size['3xl'],
     fontWeight: Theme.fonts.weight.bold,
@@ -235,6 +281,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Theme.spacing.xl,
     gap: Theme.spacing.md,
+    width: '100%',
   },
   groupButton: {
     flex: 1,
@@ -247,40 +294,43 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 4,
   },
-  allOnButton: {
-    backgroundColor: Theme.colors.deviceOn,
-  },
-  allOffButton: {
-    backgroundColor: Theme.colors.deviceOff,
-  },
+  allOnButton: { backgroundColor: Theme.colors.deviceOn },
+  allOffButton: { backgroundColor: Theme.colors.deviceOff },
   groupButtonText: {
     fontSize: Theme.fonts.size.md,
     fontWeight: Theme.fonts.weight.bold,
     fontFamily: Theme.fonts.family.bold,
     color: Theme.colors.textInverse,
   },
-  lampsContainer: {
+  treeContainer: {
+    width: '100%',
     alignItems: 'center',
+    position: 'relative',
     marginBottom: Theme.spacing.xl,
-    paddingVertical: Theme.spacing.lg,
   },
-  topRow: {
+  centeredRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: 200,
-    marginBottom: Theme.spacing.lg,
-  },
-  middleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: 240,
-    marginBottom: Theme.spacing.lg,
-  },
-  bottomRow: {
+    justifyContent: 'center',
     alignItems: 'center',
+    marginBottom: 5,
   },
-  lampPosition: {
-    margin: Theme.spacing.sm,
+  rowContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 5,
+  },
+  horizontalBranch: {
+    width: 40,
+    height: 4,
+    backgroundColor: Theme.colors.textSecondary,
+    marginHorizontal: 5,
+  },
+  verticalBranch: {
+    width: 4,
+    height: 40,
+    backgroundColor: Theme.colors.textSecondary,
+    marginVertical: 5,
   },
   statusCard: {
     backgroundColor: Theme.colors.surface,
@@ -291,6 +341,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 4,
+    width: '100%',
+    marginTop: 20,
   },
   statusTitle: {
     fontSize: Theme.fonts.size.lg,
