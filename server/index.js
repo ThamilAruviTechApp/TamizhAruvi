@@ -8,7 +8,7 @@ const port = process.env.PORT || 8080; // Use environment port (Vercel) or 8080
 app.use(cors());
 app.use(express.json());
 
-const MQTT_BROKER_URL = 'mqtt://test.mosquitto.org:1883';
+const MQTT_BROKER_URL = 'mqtt://broker.emqx.io:1883';
 let client = null;
 
 // Endpoint to connect to MQTT broker
