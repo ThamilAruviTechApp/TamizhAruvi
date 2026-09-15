@@ -97,7 +97,9 @@ export class MQTTProvider {
 
   public static formatClientId(deviceName: string): string {
     const cleaned = (deviceName || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
-    return cleaned ? `taruvi_${cleaned}` : `taruvi_client_${Math.random().toString(16).slice(2, 8)}`;
+    return cleaned
+      ? `taruvi_${cleaned}`
+      : `taruvi_client_${Math.random().toString(16).slice(2, 8)}`;
   }
 
   public async updateSettings(
@@ -174,7 +176,7 @@ export class MQTTProvider {
 
       try {
         const clientId = this.getClientId();
-        console.log(`MQTT connecting to ${this.brokerUrl} with clientId: ${clientId}`);
+        // console.log(`MQTT connecting to ${this.brokerUrl} with clientId: ${clientId}`);
 
         const client = mqtt.connect(this.brokerUrl, {
           clientId,
@@ -186,7 +188,7 @@ export class MQTTProvider {
         this.client = client;
 
         client.on("connect", () => {
-          console.log("MQTT connected to", this.brokerUrl, "as", clientId);
+          //console.log("MQTT connected to", this.brokerUrl, "as", clientId);
           logCache.consecutiveErrors = 0;
           this.setStatus("connected");
           if (!resolved) {
@@ -197,19 +199,19 @@ export class MQTTProvider {
         });
 
         client.on("reconnect", () => {
-          console.log("MQTT reconnecting...");
+          //console.log("MQTT reconnecting...");
           this.setStatus("connecting");
         });
 
         client.on("close", () => {
-          console.log("MQTT connection closed");
+          // console.log("MQTT connection closed");
           if (this.status !== "error") {
             this.setStatus("disconnected");
           }
         });
 
         client.on("offline", () => {
-          console.log("MQTT client offline");
+          //console.log("MQTT client offline");
           this.setStatus("disconnected");
         });
 
@@ -242,7 +244,7 @@ export class MQTTProvider {
 
     return new Promise((resolve) => {
       this.client!.end(true, () => {
-        console.log("Disconnected from MQTT broker");
+        //console.log("Disconnected from MQTT broker");
         this.client = null;
         this.setStatus("disconnected");
         resolve({ message: "Successfully disconnected from MQTT broker" });
