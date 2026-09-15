@@ -1,6 +1,6 @@
-import mqtt from "mqtt";
+import mqtt, { MqttClient } from "mqtt";
 
-const MQTT_BROKER_URL = "ws://10.10.77.127:8083/mqtt";
+export const MQTT_BROKER_URL = "ws://10.10.77.127:8083/mqtt";
 
 export type MqttStatus = "connected" | "disconnected" | "connecting" | "error";
 
@@ -10,25 +10,6 @@ export interface StageCommand {
   brightness: number; // 0-255
   speed: number; // 0-100
 }
-
-const client = mqtt.connect(MQTT_BROKER_URL, {
-  clientId: `taruvi_app_${Math.random().toString(16).slice(2)}`,
-  clean: true,
-});
-
-client.on("connect", () => {
-  console.log("Mqtt connected");
-});
-
-export const publishTest = () => {
-  client.publish("test", "hello", { qos: 1 });
-  client.publish(
-    "ta25/motor/command",
-    '{"sequence": 0, "effect": 1, "brightness": 255, "speed": 50}',
-    { qos: 1 },
-  );
-  console.log("Test message published");
-};
 
 // Rate-limited logging to reduce console spam
 export const logCache = {
@@ -40,10 +21,8 @@ export const logMqttError = (message: string, forceLog = false) => {
   const now = Date.now();
   const timeSinceLastError = now - logCache.lastMqttErrorTime;
 
-  // Update error count
   logCache.consecutiveErrors++;
 
-  // Log first error, then only log every 10 seconds or every 10th error
   if (
     forceLog ||
     logCache.consecutiveErrors === 1 ||
@@ -61,4 +40,219 @@ export const logMqttError = (message: string, forceLog = false) => {
   }
 };
 
-export default client;
+export class MQTTProvider {
+  private client: MqttClient | null = null;
+  private status: MqttStatus = "disconnected";
+  private statusListeners: Set<(status: MqttStatus) => void> = new Set();
+  private brokerUrl: string;
+
+  constructor(
+    brokerUrl: string = MQTT_BROKER_URL,
+    autoConnect: boolean = true,
+  ) {
+    this.brokerUrl = brokerUrl;
+    if (autoConnect) {
+      this.connect();
+    }
+  }
+
+  public get currentStatus(): MqttStatus {
+    return this.status;
+  }
+
+  public get isConnected(): boolean {
+    return this.status === "connected" && (this.client?.connected ?? false);
+  }
+
+  public getStatus(): { status: MqttStatus } {
+    return { status: this.status };
+  }
+
+  public addStatusListener(listener: (status: MqttStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    // Notify listener of current status immediately
+    listener(this.status);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  private setStatus(newStatus: MqttStatus): void {
+    if (this.status !== newStatus) {
+      this.status = newStatus;
+      this.statusListeners.forEach((listener) => {
+        try {
+          listener(newStatus);
+        } catch (err) {
+          console.error("Error in MQTT status listener:", err);
+        }
+      });
+    }
+  }
+
+  public async connect(
+    url: string = this.brokerUrl,
+  ): Promise<{ message: string }> {
+    this.brokerUrl = url;
+
+    if (this.client && this.client.connected) {
+      return { message: "Already connected to MQTT broker" };
+    }
+
+    if (this.client) {
+      this.client.end(true);
+      this.client = null;
+    }
+
+    this.setStatus("connecting");
+
+    return new Promise((resolve) => {
+      let resolved = false;
+      const timeoutId = setTimeout(() => {
+        if (!resolved && this.status === "connecting") {
+          resolved = true;
+          resolve({
+            message: "MQTT connection timeout - broker may be unreachable",
+          });
+        }
+      }, 7000);
+
+      try {
+        const client = mqtt.connect(this.brokerUrl, {
+          clientId: `taruvi_app_${Math.random().toString(16).slice(2)}`,
+          clean: true,
+          connectTimeout: 5000,
+          reconnectPeriod: 3000,
+        });
+
+        this.client = client;
+
+        client.on("connect", () => {
+          console.log("MQTT connected to", this.brokerUrl);
+          logCache.consecutiveErrors = 0;
+          this.setStatus("connected");
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timeoutId);
+            resolve({ message: "Successfully connected to MQTT broker" });
+          }
+        });
+
+        client.on("reconnect", () => {
+          console.log("MQTT reconnecting...");
+          this.setStatus("connecting");
+        });
+
+        client.on("close", () => {
+          console.log("MQTT connection closed");
+          if (this.status !== "error") {
+            this.setStatus("disconnected");
+          }
+        });
+
+        client.on("offline", () => {
+          console.log("MQTT client offline");
+          this.setStatus("disconnected");
+        });
+
+        client.on("error", (err) => {
+          logMqttError(`MQTT connection error: ${err.message}`);
+          this.setStatus("error");
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timeoutId);
+            resolve({ message: `MQTT error: ${err.message}` });
+          }
+        });
+      } catch (err: any) {
+        logMqttError(`Failed to initialize MQTT connection: ${err?.message}`);
+        this.setStatus("error");
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timeoutId);
+          resolve({ message: `Failed to initialize MQTT: ${err?.message}` });
+        }
+      }
+    });
+  }
+
+  public async disconnect(): Promise<{ message: string }> {
+    if (!this.client || !this.client.connected) {
+      this.setStatus("disconnected");
+      return { message: "Already disconnected" };
+    }
+
+    return new Promise((resolve) => {
+      this.client!.end(true, () => {
+        console.log("Disconnected from MQTT broker");
+        this.client = null;
+        this.setStatus("disconnected");
+        resolve({ message: "Successfully disconnected from MQTT broker" });
+      });
+    });
+  }
+
+  public async publish(
+    topic: string,
+    message: string,
+  ): Promise<{ message: string }> {
+    if (!topic || message === undefined) {
+      return { message: "Topic and message are required" };
+    }
+
+    if (!this.client || !this.client.connected) {
+      logMqttError(`MQTT client not connected, message to ${topic} not sent`);
+      return { message: "MQTT client is not connected, message not sent" };
+    }
+
+    const isImportant =
+      topic.includes("power") ||
+      topic.includes("emergency") ||
+      message === "ON" ||
+      message === "OFF";
+
+    if (isImportant) {
+      console.log(`MQTT Publishing to ${topic}: ${message}`);
+    }
+
+    return new Promise((resolve) => {
+      this.client!.publish(topic, message, { qos: 1 }, (err) => {
+        if (err) {
+          logMqttError(`Failed to publish to ${topic}: ${err.message}`);
+          resolve({ message: `Failed to publish to ${topic}` });
+        } else {
+          if (isImportant) {
+            console.log(`Successfully published to ${topic}`);
+          }
+          logCache.consecutiveErrors = 0;
+          resolve({ message: `Successfully published to ${topic}` });
+        }
+      });
+    });
+  }
+
+  public async publishStageCommand(
+    command: StageCommand,
+  ): Promise<{ message: string }> {
+    return this.publish("ta25stage/command", JSON.stringify(command));
+  }
+
+  public publishTest(): void {
+    this.publish("test", "hello");
+    this.publish(
+      "ta25/motor/command",
+      '{"sequence": 0, "effect": 1, "brightness": 255, "speed": 50}',
+    );
+    console.log("Test message published");
+  }
+
+  public getRawClient(): MqttClient | null {
+    return this.client;
+  }
+}
+
+export const mqttProvider = new MQTTProvider();
+
+export const publishTest = () => mqttProvider.publishTest();
+
+export default mqttProvider;

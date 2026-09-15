@@ -1,7 +1,6 @@
-import { getStatus } from '@/src/services/api';
+import { addStatusListener } from '@/src/services/api';
+import { MqttStatus } from '@/src/services/mqtt';
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
-
-type MqttStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
 interface ConnectionContextType {
   connectionStatus: MqttStatus;
@@ -14,20 +13,14 @@ export const ConnectionProvider = ({ children }: { children: ReactNode }) => {
   const [connectionStatus, setConnectionStatus] = useState<MqttStatus>('disconnected');
 
   useEffect(() => {
-    const checkStatus = async () => {
-      try {
-        const response = await getStatus();
-        setConnectionStatus(response.status);
-      } catch (error) {
-        console.error('Error getting status in ConnectionProvider:', error);
-        setConnectionStatus('error');
-      }
+    // Subscribe to immediate event-driven status changes from MQTT client
+    const unsubscribe = addStatusListener((status) => {
+      setConnectionStatus(status);
+    });
+
+    return () => {
+      unsubscribe();
     };
-
-    checkStatus(); // Initial check
-    const interval = setInterval(checkStatus, 3000); // Poll every 3 seconds
-
-    return () => clearInterval(interval);
   }, []);
 
   const isConnected = connectionStatus === 'connected';
