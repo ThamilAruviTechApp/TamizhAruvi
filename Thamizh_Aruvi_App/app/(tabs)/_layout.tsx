@@ -1,15 +1,18 @@
-import { ConnectionChip } from '@/src/components/ConnectionChip';
-import { ConnectionProvider, useConnection } from '@/src/context/ConnectionContext';
-import { Theme } from '@/src/utils/theme';
-import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { Tabs } from 'expo-router';
-import React from 'react';
-import { Platform, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ConnectionChip } from "@/src/components/ConnectionChip";
+import {
+  ConnectionProvider,
+  useConnection,
+} from "@/src/context/ConnectionContext";
+import { Theme } from "@/src/utils/theme";
+import FontAwesome from "@expo/vector-icons/FontAwesome";
+import { Tabs, useRouter } from "expo-router";
+import React from "react";
+import { Platform, TouchableOpacity, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 // You can explore the built-in icon families and icons on the web at https://icons.expo.fyi/
 function TabBarIcon(props: {
-  name: React.ComponentProps<typeof FontAwesome>['name'];
+  name: React.ComponentProps<typeof FontAwesome>["name"];
   color: string;
 }) {
   return <FontAwesome size={22} style={{ marginBottom: -3 }} {...props} />;
@@ -17,6 +20,7 @@ function TabBarIcon(props: {
 
 function TabLayout() {
   const { connectionStatus } = useConnection();
+  const router = useRouter();
 
   return (
     <Tabs
@@ -28,9 +32,9 @@ function TabLayout() {
           borderTopColor: Theme.colors.border,
           borderTopWidth: 1,
           paddingTop: 8,
-          paddingBottom: Platform.OS === 'android' ? 12 : 8,
+          paddingBottom: Platform.OS === "android" ? 12 : 8,
           paddingHorizontal: 8,
-          height: Platform.OS === 'android' ? 75 : 65,
+          height: Platform.OS === "android" ? 75 : 65,
           elevation: 8,
           shadowColor: Theme.colors.shadow,
           shadowOffset: { width: 0, height: -2 },
@@ -56,8 +60,26 @@ function TabLayout() {
           color: Theme.colors.text,
         },
         headerRight: () => (
-          <View style={{ marginRight: 15 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              marginRight: 15,
+              gap: 12,
+            }}
+          >
             <ConnectionChip status={connectionStatus} />
+            <TouchableOpacity
+              onPress={() => router.push("/settings" as any)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityLabel="MQTT Settings"
+            >
+              <FontAwesome
+                name="cog"
+                size={20}
+                color={Theme.colors.textSecondary}
+              />
+            </TouchableOpacity>
           </View>
         ),
       }}
@@ -65,36 +87,40 @@ function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: "Home",
           tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} />,
         }}
       />
       <Tabs.Screen
         name="photobooth"
         options={{
-          title: 'Photobooth',
+          title: "Photobooth",
           tabBarIcon: ({ color }) => <TabBarIcon name="camera" color={color} />,
         }}
       />
       <Tabs.Screen
         name="lamps"
         options={{
-          title: 'Lamps',
-          tabBarIcon: ({ color }) => <TabBarIcon name="lightbulb-o" color={color} />,
+          title: "Lamps",
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="lightbulb-o" color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="motor"
         options={{
-          title: 'Motor',
+          title: "Motor",
           tabBarIcon: ({ color }) => <TabBarIcon name="gears" color={color} />,
         }}
       />
       <Tabs.Screen
         name="backstage"
         options={{
-          title: 'Backstage',
-          tabBarIcon: ({ color }) => <TabBarIcon name="sliders" color={color} />,
+          title: "Backstage",
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="sliders" color={color} />
+          ),
         }}
       />
     </Tabs>
@@ -104,9 +130,9 @@ function TabLayout() {
 export default function TabLayoutWithProvider() {
   return (
     <ConnectionProvider>
-      <SafeAreaView 
-        style={{ flex: 1, backgroundColor: Theme.colors.surface }} 
-        edges={['top', 'bottom']}
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: Theme.colors.surface }}
+        edges={["top", "bottom"]}
       >
         <TabLayout />
       </SafeAreaView>

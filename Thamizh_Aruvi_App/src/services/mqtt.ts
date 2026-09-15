@@ -1,6 +1,7 @@
 import mqtt, { MqttClient } from "mqtt";
+import { DEFAULT_SETTINGS, SettingsService } from "./settings";
 
-export const MQTT_BROKER_URL = "ws://10.10.77.127:8083/mqtt";
+export const MQTT_BROKER_URL = DEFAULT_SETTINGS.brokerUrl;
 
 export type MqttStatus = "connected" | "disconnected" | "connecting" | "error";
 
@@ -44,16 +45,30 @@ export class MQTTProvider {
   private client: MqttClient | null = null;
   private status: MqttStatus = "disconnected";
   private statusListeners: Set<(status: MqttStatus) => void> = new Set();
-  private brokerUrl: string;
+  private brokerUrl: string = DEFAULT_SETTINGS.brokerUrl;
+  private deviceName: string = DEFAULT_SETTINGS.deviceName;
 
   constructor(
-    brokerUrl: string = MQTT_BROKER_URL,
+    brokerUrl: string = DEFAULT_SETTINGS.brokerUrl,
+    deviceName: string = DEFAULT_SETTINGS.deviceName,
     autoConnect: boolean = true,
   ) {
     this.brokerUrl = brokerUrl;
+    this.deviceName = deviceName;
     if (autoConnect) {
-      this.connect();
+      this.initFromStorageAndConnect();
     }
+  }
+
+  private async initFromStorageAndConnect(): Promise<void> {
+    try {
+      const stored = await SettingsService.getSettings();
+      this.brokerUrl = stored.brokerUrl;
+      this.deviceName = stored.deviceName;
+    } catch (e) {
+      console.warn("Could not load stored MQTT settings, using defaults", e);
+    }
+    this.connect();
   }
 
   public get currentStatus(): MqttStatus {
@@ -66,6 +81,46 @@ export class MQTTProvider {
 
   public getStatus(): { status: MqttStatus } {
     return { status: this.status };
+  }
+
+  public getBrokerUrl(): string {
+    return this.brokerUrl;
+  }
+
+  public getDeviceName(): string {
+    return this.deviceName;
+  }
+
+  public getClientId(): string {
+    return MQTTProvider.formatClientId(this.deviceName);
+  }
+
+  public static formatClientId(deviceName: string): string {
+    const cleaned = (deviceName || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
+    return cleaned ? `taruvi_${cleaned}` : `taruvi_client_${Math.random().toString(16).slice(2, 8)}`;
+  }
+
+  public async updateSettings(
+    brokerUrl: string,
+    deviceName: string,
+    reconnect: boolean = true,
+  ): Promise<{ message: string }> {
+    this.brokerUrl = brokerUrl.trim() || DEFAULT_SETTINGS.brokerUrl;
+    this.deviceName = deviceName.trim() || DEFAULT_SETTINGS.deviceName;
+
+    await SettingsService.saveSettings({
+      brokerUrl: this.brokerUrl,
+      deviceName: this.deviceName,
+    });
+
+    if (reconnect) {
+      if (this.client) {
+        await this.disconnect();
+      }
+      return this.connect();
+    }
+
+    return { message: "Settings saved successfully" };
   }
 
   public addStatusListener(listener: (status: MqttStatus) => void): () => void {
@@ -118,8 +173,11 @@ export class MQTTProvider {
       }, 7000);
 
       try {
+        const clientId = this.getClientId();
+        console.log(`MQTT connecting to ${this.brokerUrl} with clientId: ${clientId}`);
+
         const client = mqtt.connect(this.brokerUrl, {
-          clientId: `taruvi_app_${Math.random().toString(16).slice(2)}`,
+          clientId,
           clean: true,
           connectTimeout: 5000,
           reconnectPeriod: 3000,
@@ -128,7 +186,7 @@ export class MQTTProvider {
         this.client = client;
 
         client.on("connect", () => {
-          console.log("MQTT connected to", this.brokerUrl);
+          console.log("MQTT connected to", this.brokerUrl, "as", clientId);
           logCache.consecutiveErrors = 0;
           this.setStatus("connected");
           if (!resolved) {

@@ -26,6 +26,9 @@ export const unstable_settings = {
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
+import { ConnectionProvider } from '@/src/context/ConnectionContext';
+import { Theme } from '@/src/utils/theme';
+
 export default function RootLayout() {
   const [loaded, error] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
@@ -52,12 +55,14 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
+        <ConnectionProvider>
           <StatusBar 
             style={colorScheme === 'dark' ? 'light' : 'dark'} 
             backgroundColor={colorScheme === 'dark' ? '#000000' : '#ffffff'}
             translucent={Platform.OS === 'android'}
           />
           <RootLayoutNav colorScheme={colorScheme} />
+        </ConnectionProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -79,6 +84,22 @@ function RootLayoutNav({ colorScheme }: RootLayoutNavProps) {
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen 
+          name="settings" 
+          options={{ 
+            title: 'Settings',
+            headerShown: true,
+            headerStyle: {
+              backgroundColor: Theme.colors.surface,
+            },
+            headerTintColor: Theme.colors.primary,
+            headerTitleStyle: {
+              fontFamily: Theme.fonts.family.bold,
+              fontSize: Theme.fonts.size.lg,
+            },
+            headerBackTitle: 'Back',
+          }} 
+        />
       </Stack>
     </ThemeProvider>
   );

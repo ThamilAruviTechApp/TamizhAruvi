@@ -1,7 +1,7 @@
 import { useConnection } from "@/src/context/ConnectionContext";
 import { connect, disconnect } from "@/src/services/api";
 import { Theme } from "@/src/utils/theme";
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React from "react";
 import {
@@ -16,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function HomeScreen() {
   const { connectionStatus } = useConnection();
+  const router = useRouter();
 
   const handleConnect = async () => {
     try {
@@ -69,12 +70,21 @@ export default function HomeScreen() {
                 Real-time connection monitoring
               </Text>
             </View>
-            <View
-              style={[
-                styles.statusIndicator,
-                { backgroundColor: getConnectionStatusColor() },
-              ]}
-            />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <TouchableOpacity
+                style={styles.settingsButton}
+                onPress={() => router.push("/settings" as any)}
+                accessibilityLabel="MQTT Settings"
+              >
+                <Text style={styles.settingsIcon}>⚙️</Text>
+              </TouchableOpacity>
+              <View
+                style={[
+                  styles.statusIndicator,
+                  { backgroundColor: getConnectionStatusColor() },
+                ]}
+              />
+            </View>
           </View>
 
           <View style={styles.connectionStatus}>

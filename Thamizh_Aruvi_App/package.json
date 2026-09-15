@@ -13,11 +13,13 @@
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
+    "@gluestack-style/react": "^1.0.57",
     "@gluestack-ui/core": "^3.0.10",
     "@gluestack-ui/themed": "^1.1.73",
     "@gluestack-ui/utils": "^3.0.7",
     "@gluestack/ui-next-adapter": "^3.0.3",
     "@radix-ui/react-dialog": "^1.1.15",
+    "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-navigation/bottom-tabs": "^7.4.0",
     "@react-navigation/elements": "^2.6.3",
     "@react-navigation/native": "^7.1.17",
