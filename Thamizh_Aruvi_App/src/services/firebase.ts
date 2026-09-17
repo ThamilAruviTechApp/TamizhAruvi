@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { get, getDatabase, onValue, ref, set } from "firebase/database";
-import { publishStageCommand } from "./api";
+import { publish, publishStageCommand } from "./api";
 
 // Firebase configuration
 const firebaseConfig = {
@@ -117,6 +117,10 @@ export const FirebaseService = {
 
         console.log(`Firebase: Set ${topic} = ${value}`);
         FirebaseService._previousValues[topicKey] = value;
+      }
+
+      if (publishToMqtt) {
+        await publish(topic, value);
       }
     } catch (error) {
       console.error(error);
