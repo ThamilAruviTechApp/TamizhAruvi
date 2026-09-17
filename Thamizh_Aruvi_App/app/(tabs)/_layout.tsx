@@ -88,14 +88,14 @@ function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} />,
+          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={String(color)} />,
         }}
       />
       <Tabs.Screen
         name="photobooth"
         options={{
           title: "Photobooth",
-          tabBarIcon: ({ color }) => <TabBarIcon name="camera" color={color} />,
+          tabBarIcon: ({ color }) => <TabBarIcon name="camera" color={String(color)} />,
         }}
       />
       <Tabs.Screen
@@ -103,7 +103,7 @@ function TabLayout() {
         options={{
           title: "Lamps",
           tabBarIcon: ({ color }) => (
-            <TabBarIcon name="lightbulb-o" color={color} />
+            <TabBarIcon name="lightbulb-o" color={String(color)} />
           ),
         }}
       />
@@ -111,7 +111,7 @@ function TabLayout() {
         name="motor"
         options={{
           title: "Motor",
-          tabBarIcon: ({ color }) => <TabBarIcon name="gears" color={color} />,
+          tabBarIcon: ({ color }) => <TabBarIcon name="gears" color={String(color)} />,
         }}
       />
       <Tabs.Screen
@@ -119,7 +119,7 @@ function TabLayout() {
         options={{
           title: "Backstage",
           tabBarIcon: ({ color }) => (
-            <TabBarIcon name="sliders" color={color} />
+            <TabBarIcon name="sliders" color={String(color)} />
           ),
         }}
       />
