@@ -1,14 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Theme } from '../utils/theme';
 
 export interface MotorControlsProps {
-  speed: number;
-  direction: 'forward' | 'reverse' | 'stop';
+  speed?: number;
+  direction: 'open' | 'forward' | 'reverse' | 'stop';
   isRunning: boolean;
   onSpeedChange: (speed: number) => void;
-  onDirectionChange: (direction: 'forward' | 'reverse' | 'stop') => void;
+  onDirectionChange: (direction: 'open' | 'stop') => void;
   style?: any;
   disabled?: boolean;
 }
@@ -22,144 +22,93 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
   style,
   disabled = false,
 }) => {
-  const [isLongPressing, setIsLongPressing] = useState(false);
-
-  const getButtonStyles = (dir: 'forward' | 'reverse' | 'stop') => {
-    const isActive = direction === dir;
-    const baseStyle = [
-      styles.directionButton,
-      disabled && styles.disabledButton,
-    ];
-    
-    if (disabled) {
-      return {
-        styles: [...baseStyle, { backgroundColor: Theme.colors.gray }],
-        activeOpacity: 1
-      };
-    }
-    
-    if (isActive) {
-      let color;
-      switch (dir) {
-        case 'forward':
-          color = Theme.colors.success;
-          break;
-        case 'reverse':
-          color = Theme.colors.warning;
-          break;
-        case 'stop':
-          color = Theme.colors.error;
-          break;
-      }
-      
-      return {
-        styles: [
-          ...baseStyle, 
-          { 
-            backgroundColor: color,
-            borderColor: color,
-            transform: [{ scale: 1.05 }]
-          }
-        ],
-        activeOpacity: 0.8
-      };
-    }
-    
-    return {
-      styles: [...baseStyle, { backgroundColor: Theme.colors.white }],
-      activeOpacity: 0.6
-    };
-  };
+  const isOpenActive = isRunning && (direction === 'open' || direction === 'forward');
+  const isStopActive = !isRunning || direction === 'stop';
 
   return (
-    <View style={[styles.container, style]}>      
-      {/* Direction Indicator */}
-      <View style={styles.statusIndicator}>
-        <Text style={[
-          styles.statusIndicatorText, 
-          { color: isRunning ? Theme.colors.deviceOn : Theme.colors.deviceOff }
-        ]}>
-          {isRunning ? 
-            (direction === 'forward' ? 'MOVING UP' : 'MOVING DOWN') : 
-            'STOPPED'}
+    <View style={[styles.container, style]}>
+      {/* Rig Status Indicator */}
+      <View
+        style={[
+          styles.statusIndicator,
+          isOpenActive && styles.statusIndicatorOpen,
+          isStopActive && styles.statusIndicatorStop,
+        ]}
+      >
+        <Text
+          style={[
+            styles.statusIndicatorText,
+            { color: isOpenActive ? '#059669' : '#e11d48' },
+          ]}
+        >
+          {isOpenActive ? 'RIG OPENING / RUNNING' : 'RIG STOPPED'}
         </Text>
       </View>
-      
-      {/* Vertical Direction Controls */}
-      <View style={styles.verticalControls}>
-        {/* Up Button (Forward) */}
+
+      {/* Primary Action Controls: Only OPEN and STOP */}
+      <View style={styles.controlsContainer}>
+        {/* Open Button */}
         <TouchableOpacity
-          style={getButtonStyles('forward').styles}
+          style={[
+            styles.actionButton,
+            isOpenActive ? styles.openButtonActive : styles.openButtonInactive,
+            disabled && styles.disabledButton,
+          ]}
           onPress={() => {
             if (!disabled) {
-              onDirectionChange('forward');
-              onSpeedChange(75); // Set a default speed when going forward
+              onDirectionChange('open');
+              onSpeedChange(75);
             }
           }}
-          activeOpacity={getButtonStyles('forward').activeOpacity}
-          accessibilityLabel="Move Up"
+          activeOpacity={0.8}
+          accessibilityLabel="Open Launch Motor Rig"
           accessibilityRole="button"
-          accessibilityState={{ selected: direction === 'forward', disabled }}
+          disabled={disabled}
         >
-          <Ionicons 
-            name="chevron-up-circle" 
-            size={40} 
-            color={direction === 'forward' ? Theme.colors.white : Theme.colors.text} 
+          <Ionicons
+            name="play-circle"
+            size={40}
+            color={isOpenActive ? '#ffffff' : '#059669'}
           />
-          <Text style={[
-            styles.directionText, 
-            {color: direction === 'forward' ? Theme.colors.white : Theme.colors.text}
-          ]}>
-            UP
+          <Text
+            style={[
+              styles.actionButtonText,
+              { color: isOpenActive ? '#ffffff' : '#059669' },
+            ]}
+          >
+            OPEN
           </Text>
         </TouchableOpacity>
 
         {/* Stop Button */}
         <TouchableOpacity
-          style={getButtonStyles('stop').styles}
-          onPress={() => !disabled && onDirectionChange('stop')}
-          activeOpacity={getButtonStyles('stop').activeOpacity}
-          accessibilityLabel="Stop motor"
-          accessibilityRole="button"
-          accessibilityState={{ selected: direction === 'stop', disabled }}
-        >
-          <Ionicons 
-            name="stop-circle" 
-            size={40} 
-            color={direction === 'stop' ? Theme.colors.white : Theme.colors.text} 
-          />
-          <Text style={[
-            styles.directionText, 
-            {color: direction === 'stop' ? Theme.colors.white : Theme.colors.text}
-          ]}>
-            STOP
-          </Text>
-        </TouchableOpacity>
-
-        {/* Down Button (Reverse) */}
-        <TouchableOpacity
-          style={getButtonStyles('reverse').styles}
+          style={[
+            styles.actionButton,
+            isStopActive ? styles.stopButtonActive : styles.stopButtonInactive,
+            disabled && styles.disabledButton,
+          ]}
           onPress={() => {
             if (!disabled) {
-              onDirectionChange('reverse');
-              onSpeedChange(75); // Set a default speed when going reverse
+              onDirectionChange('stop');
             }
           }}
-          activeOpacity={getButtonStyles('reverse').activeOpacity}
-          accessibilityLabel="Move Down"
+          activeOpacity={0.8}
+          accessibilityLabel="Stop Launch Motor Rig"
           accessibilityRole="button"
-          accessibilityState={{ selected: direction === 'reverse', disabled }}
+          disabled={disabled}
         >
-          <Ionicons 
-            name="chevron-down-circle" 
-            size={40} 
-            color={direction === 'reverse' ? Theme.colors.white : Theme.colors.text} 
+          <Ionicons
+            name="stop-circle"
+            size={40}
+            color={isStopActive ? '#ffffff' : '#e11d48'}
           />
-          <Text style={[
-            styles.directionText, 
-            {color: direction === 'reverse' ? Theme.colors.white : Theme.colors.text}
-          ]}>
-            DOWN
+          <Text
+            style={[
+              styles.actionButtonText,
+              { color: isStopActive ? '#ffffff' : '#e11d48' },
+            ]}
+          >
+            STOP
           </Text>
         </TouchableOpacity>
       </View>
@@ -169,103 +118,89 @@ export const MotorControls: React.FC<MotorControlsProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    padding: Theme.spacing.md,
-    backgroundColor: Theme.colors.white,
-    borderRadius: Theme.borderRadius.lg,
-    ...Theme.shadows.md,
+    padding: 18,
+    backgroundColor: '#ffffff',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
   },
   statusIndicator: {
-    backgroundColor: Theme.colors.surfaceSecondary,
-    borderRadius: Theme.borderRadius.lg,
-    paddingVertical: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: Theme.colors.border,
-    minHeight: 60,
-    width: '100%',
+    borderColor: '#e2e8f0',
+    marginBottom: 20,
+  },
+  statusIndicatorOpen: {
+    backgroundColor: '#ecfdf5',
+    borderColor: '#a7f3d0',
+  },
+  statusIndicatorStop: {
+    backgroundColor: '#fff1f2',
+    borderColor: '#fecdd3',
   },
   statusIndicatorText: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
+    fontSize: 16,
+    fontWeight: '800',
     letterSpacing: 1.5,
     textAlign: 'center',
   },
-  verticalControls: {
+  controlsContainer: {
+    gap: 16,
     alignItems: 'center',
     width: '100%',
-    justifyContent: 'space-between',
-    marginVertical: Theme.spacing.xl,
   },
-  directionButton: {
-    width: '90%',
+  actionButton: {
+    width: '100%',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: Theme.spacing.lg,
-    marginBottom: Theme.spacing.lg,
-    borderRadius: Theme.borderRadius.lg,
+    paddingVertical: 20,
+    borderRadius: 14,
     borderWidth: 2,
-    borderColor: Theme.colors.border,
-    ...Theme.shadows.md,
-    minHeight: 100,
+    gap: 12,
+  },
+  openButtonActive: {
+    backgroundColor: '#059669',
+    borderColor: '#047857',
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
     elevation: 3,
   },
-  directionText: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    marginTop: Theme.spacing.sm,
-    letterSpacing: 1,
+  openButtonInactive: {
+    backgroundColor: '#ffffff',
+    borderColor: '#a7f3d0',
   },
-  statusSection: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Theme.spacing.lg,
-    padding: Theme.spacing.sm,
-    backgroundColor: Theme.colors.surfaceSecondary,
-    borderRadius: Theme.borderRadius.md,
+  stopButtonActive: {
+    backgroundColor: '#e11d48',
+    borderColor: '#be123c',
+    shadowColor: '#e11d48',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  statusLabel: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
+  stopButtonInactive: {
+    backgroundColor: '#ffffff',
+    borderColor: '#fecdd3',
   },
-  statusInfo: {
-    alignItems: 'flex-end',
-  },
-  statusText: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-  },
-  statusDetail: {
-    fontSize: Theme.fonts.size.sm,
-    color: Theme.colors.textSecondary,
-    fontFamily: Theme.fonts.family.regular,
-  },
-  emergencyButton: {
-    backgroundColor: Theme.colors.error,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.borderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    marginTop: Theme.spacing.lg,
-    ...Theme.shadows.lg,
-  },
-  emergencyText: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.white,
-    letterSpacing: 1,
-    marginLeft: Theme.spacing.sm,
+  actionButtonText: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   disabledButton: {
-    opacity: 0.5,
+    opacity: 0.4,
   },
 });
