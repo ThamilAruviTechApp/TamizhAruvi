@@ -1,6 +1,14 @@
 import { initializeApp } from "firebase/app";
-import { get, getDatabase, onValue, ref, set } from "firebase/database";
-import { publish, publishStageCommand } from "./api";
+import {
+  get,
+  getDatabase,
+  goOffline,
+  goOnline,
+  onValue,
+  ref,
+  set,
+} from "firebase/database";
+import { addStatusListener, publish, publishStageCommand } from "./api";
 
 // Firebase configuration
 const firebaseConfig = {
@@ -18,6 +26,13 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const database = getDatabase(app);
 
+// Initialize Firebase in offline state until MQTT connects, avoiding passive updates from disconnected nodes
+try {
+  goOffline(database);
+} catch (e) {
+  // Ignore initial offline error if any
+}
+
 // Device state management with Firebase Realtime DB
 interface StageState {
   sequence: number;
@@ -28,38 +43,99 @@ interface StageState {
 }
 
 export const FirebaseService = {
+  // Sync state flag: true when MQTT is connected and cloud sync is enabled, false when disconnected
+  _isSyncEnabled: false,
+  _syncListeners: [] as ((enabled: boolean) => void)[],
+
+  isSyncEnabled: (): boolean => {
+    return FirebaseService._isSyncEnabled;
+  },
+
+  addSyncListener: (callback: (enabled: boolean) => void): (() => void) => {
+    FirebaseService._syncListeners.push(callback);
+    callback(FirebaseService._isSyncEnabled);
+    return () => {
+      FirebaseService._syncListeners = FirebaseService._syncListeners.filter(
+        (cb) => cb !== callback
+      );
+    };
+  },
+
+  _notifySyncListeners: (enabled: boolean) => {
+    FirebaseService._syncListeners.forEach((cb) => {
+      try {
+        cb(enabled);
+      } catch (err) {
+        console.error("Error in Firebase sync listener:", err);
+      }
+    });
+  },
+
+  enableSync: () => {
+    if (FirebaseService._isSyncEnabled) return;
+    console.log("FirebaseService: Enabling cloud sync (goOnline)");
+    FirebaseService._isSyncEnabled = true;
+    try {
+      goOnline(database);
+    } catch (e) {
+      console.log("Firebase goOnline notice:", e);
+    }
+    FirebaseService._notifySyncListeners(true);
+  },
+
+  disableSync: () => {
+    if (!FirebaseService._isSyncEnabled) {
+      // Ensure database is offline even if already marked disabled
+      try {
+        goOffline(database);
+      } catch (e) {}
+      return;
+    }
+    console.log("FirebaseService: Disabling cloud sync (goOffline) to prevent passive updates");
+    FirebaseService._isSyncEnabled = false;
+    FirebaseService._previousValues = {};
+    FirebaseService._previousAllStatesHash = "";
+    try {
+      goOffline(database);
+    } catch (e) {
+      console.log("Firebase goOffline notice:", e);
+    }
+    FirebaseService._notifySyncListeners(false);
+  },
   // Write stage state to Firebase and publish to MQTT
   setStageState: async (
     state: Omit<StageState, "timestamp">,
     publishToMqtt = true,
   ) => {
     try {
-      const stateRef = ref(database, "stageState");
-      const snapshot = await get(stateRef);
+      if (FirebaseService._isSyncEnabled) {
+        const stateRef = ref(database, "stageState");
+        const snapshot = await get(stateRef);
 
-      // Only update if any value has changed or doesn't exist yet
-      let shouldUpdate = true;
-      if (snapshot.exists()) {
-        const currentState = snapshot.val() as StageState;
-        if (
-          currentState.sequence === state.sequence &&
-          currentState.effect === state.effect &&
-          currentState.brightness === state.brightness &&
-          currentState.speed === state.speed
-        ) {
-          shouldUpdate = false;
-          console.log("Firebase: Stage state unchanged, skipping update");
+        // Only update if any value has changed or doesn't exist yet
+        let shouldUpdate = true;
+        if (snapshot.exists()) {
+          const currentState = snapshot.val() as StageState;
+          if (
+            currentState.sequence === state.sequence &&
+            currentState.effect === state.effect &&
+            currentState.brightness === state.brightness &&
+            currentState.speed === state.speed
+          ) {
+            shouldUpdate = false;
+            console.log("Firebase: Stage state unchanged, skipping update");
+          }
         }
-      }
 
-      if (shouldUpdate) {
-        // Store in Firebase
-        await set(stateRef, {
-          ...state,
-          timestamp: Date.now(),
-        });
+        if (shouldUpdate) {
+          // Store in Firebase
+          await set(stateRef, {
+            ...state,
+            timestamp: Date.now(),
+          });
 
-        console.log("Firebase: Updated stage state", state);
+          console.log("Firebase: Updated stage state", state);
+        }
       }
 
       // Always publish to MQTT if requested, regardless of Firebase update
@@ -77,6 +153,10 @@ export const FirebaseService = {
     const stateRef = ref(database, "stageState");
 
     return onValue(stateRef, (snapshot) => {
+      // Avoid passive update from disconnected nodes when sync is disabled
+      if (!FirebaseService._isSyncEnabled) {
+        return;
+      }
       if (snapshot.exists()) {
         const state = snapshot.val() as StageState;
         callback(state);
@@ -93,30 +173,32 @@ export const FirebaseService = {
     publishToMqtt = true,
   ) => {
     try {
-      const topicKey = topic.replace(/\//g, "_");
-      const topicRef = ref(database, `deviceStates/${topicKey}`);
-      const snapshot = await get(topicRef);
+      if (FirebaseService._isSyncEnabled) {
+        const topicKey = topic.replace(/\//g, "_");
+        const topicRef = ref(database, `deviceStates/${topicKey}`);
+        const snapshot = await get(topicRef);
 
-      let shouldUpdate = true;
-      if (snapshot.exists()) {
-        const currentData = snapshot.val();
-        if (currentData.value === value) {
-          shouldUpdate = false;
-          console.log(
-            `Firebase: Value unchanged for ${topic}, skipping update`,
-          );
+        let shouldUpdate = true;
+        if (snapshot.exists()) {
+          const currentData = snapshot.val();
+          if (currentData.value === value) {
+            shouldUpdate = false;
+            console.log(
+              `Firebase: Value unchanged for ${topic}, skipping update`,
+            );
+          }
         }
-      }
 
-      if (shouldUpdate) {
-        await set(topicRef, {
-          value,
-          timestamp: Date.now(),
-          topic: topic,
-        });
+        if (shouldUpdate) {
+          await set(topicRef, {
+            value,
+            timestamp: Date.now(),
+            topic: topic,
+          });
 
-        console.log(`Firebase: Set ${topic} = ${value}`);
-        FirebaseService._previousValues[topicKey] = value;
+          console.log(`Firebase: Set ${topic} = ${value}`);
+          FirebaseService._previousValues[topicKey] = value;
+        }
       }
 
       if (publishToMqtt) {
@@ -159,6 +241,10 @@ export const FirebaseService = {
     const topicKey = topic.replace(/\//g, "_");
 
     return onValue(topicRef, (snapshot) => {
+      // Avoid passive update from disconnected nodes when sync is disabled
+      if (!FirebaseService._isSyncEnabled) {
+        return;
+      }
       if (snapshot.exists()) {
         const data = snapshot.val();
         const newValue = data.value;
@@ -193,6 +279,10 @@ export const FirebaseService = {
     const allStatesRef = ref(database, "deviceStates");
 
     return onValue(allStatesRef, (snapshot) => {
+      // Avoid passive update from disconnected nodes when sync is disabled
+      if (!FirebaseService._isSyncEnabled) {
+        return;
+      }
       if (snapshot.exists()) {
         const data = snapshot.val();
         const states: Record<string, string> = {};
@@ -363,3 +453,15 @@ export const FirebaseService = {
       ),
   },
 };
+
+// Automatically synchronize Firebase sync lifecycle with MQTT connection state:
+// When MQTT disconnects, Firebase sync is immediately disabled (goOffline).
+// When MQTT connects, Firebase sync is enabled (goOnline).
+addStatusListener((status) => {
+  if (status === "connected") {
+    FirebaseService.enableSync();
+  } else {
+    FirebaseService.disableSync();
+  }
+});
+

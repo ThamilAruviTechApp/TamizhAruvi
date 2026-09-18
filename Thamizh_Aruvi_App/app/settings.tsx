@@ -1,5 +1,6 @@
 import { useConnection } from "@/src/context/ConnectionContext";
 import blccWs, { BlccWsStatus } from "@/src/services/blccWebSocket";
+import { FirebaseService } from "@/src/services/firebase";
 import mqttProvider, { MQTTProvider } from "@/src/services/mqtt";
 import { DEFAULT_SETTINGS, SettingsService } from "@/src/services/settings";
 import { Theme } from "@/src/utils/theme";
@@ -114,6 +115,7 @@ export default function SettingsScreen() {
     setIsLoading(true);
     try {
       await mqttProvider.disconnect();
+      FirebaseService.disableSync();
     } finally {
       setIsLoading(false);
     }

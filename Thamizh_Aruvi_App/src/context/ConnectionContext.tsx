@@ -1,6 +1,7 @@
 import { addStatusListener } from '@/src/services/api';
 import { MqttStatus } from '@/src/services/mqtt';
 import { blccWs, BlccWsStatus } from '@/src/services/blccWebSocket';
+import { FirebaseService } from '@/src/services/firebase';
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 
 interface ConnectionContextType {
@@ -8,6 +9,7 @@ interface ConnectionContextType {
   isConnected: boolean;
   pythonStatus: BlccWsStatus;
   isPythonConnected: boolean;
+  isFirebaseSyncEnabled: boolean;
 }
 
 const ConnectionContext = createContext<ConnectionContextType | undefined>(undefined);
@@ -15,6 +17,9 @@ const ConnectionContext = createContext<ConnectionContextType | undefined>(undef
 export const ConnectionProvider = ({ children }: { children: ReactNode }) => {
   const [connectionStatus, setConnectionStatus] = useState<MqttStatus>('disconnected');
   const [pythonStatus, setPythonStatus] = useState<BlccWsStatus>(blccWs.getStatus());
+  const [isFirebaseSyncEnabled, setIsFirebaseSyncEnabled] = useState<boolean>(
+    FirebaseService.isSyncEnabled()
+  );
 
   useEffect(() => {
     // Subscribe to immediate event-driven status changes from MQTT client
@@ -27,9 +32,15 @@ export const ConnectionProvider = ({ children }: { children: ReactNode }) => {
       setPythonStatus(status);
     });
 
+    // Subscribe to immediate event-driven status changes from Firebase synchronization
+    const unsubscribeFirebase = FirebaseService.addSyncListener((enabled) => {
+      setIsFirebaseSyncEnabled(enabled);
+    });
+
     return () => {
       unsubscribeMqtt();
       unsubscribePy();
+      unsubscribeFirebase();
     };
   }, []);
 
@@ -43,6 +54,7 @@ export const ConnectionProvider = ({ children }: { children: ReactNode }) => {
         isConnected,
         pythonStatus,
         isPythonConnected,
+        isFirebaseSyncEnabled,
       }}
     >
       {children}

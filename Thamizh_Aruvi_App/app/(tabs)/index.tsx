@@ -1,6 +1,7 @@
 import { useConnection } from "@/src/context/ConnectionContext";
 import { connect, disconnect } from "@/src/services/api";
 import blccWs, { BlccWsStatus } from "@/src/services/blccWebSocket";
+import { FirebaseService } from "@/src/services/firebase";
 import { SettingsService } from "@/src/services/settings";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { Link, useRouter } from "expo-router";
@@ -18,7 +19,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function HomeScreen() {
-  const { connectionStatus } = useConnection();
+  const { connectionStatus, isFirebaseSyncEnabled } = useConnection();
   const router = useRouter();
 
   const [pyStatus, setPyStatus] = useState<BlccWsStatus>(blccWs.getStatus());
@@ -51,13 +52,14 @@ export default function HomeScreen() {
   const handleConnectAll = async () => {
     try {
       await connect();
+      FirebaseService.enableSync();
     } catch (error) {
-      console.log("Connect attempt failed, continuing with Firebase sync");
+      console.log("Connect attempt failed:", error);
     }
     try {
       blccWs.connect();
     } catch (error) {
-      console.log("Python WS connect attempt failed");
+      console.log("Python WS connect attempt failed:", error);
     }
   };
 
@@ -65,18 +67,20 @@ export default function HomeScreen() {
     try {
       await disconnect();
     } catch (error) {
-      console.log("Disconnect attempt failed, continuing with Firebase sync");
+      console.log("MQTT disconnect attempt notice:", error);
     }
     try {
       blccWs.disconnect();
     } catch (error) {
-      console.log("Python WS disconnect attempt failed");
+      console.log("Python WS disconnect attempt notice:", error);
     }
+    // Shut down Firebase sync immediately when MQTT disconnects to avoid passive updates from disconnected nodes
+    FirebaseService.disableSync();
   };
 
   const isMqttOnline = connectionStatus === "connected";
   const isPyOnline = pyStatus === "connected";
-  const isAnyOnline = isMqttOnline || isPyOnline;
+  const isAnyOnline = isMqttOnline || isPyOnline || isFirebaseSyncEnabled;
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -109,6 +113,21 @@ export default function HomeScreen() {
 
   const mqttBadge = getStatusBadge(connectionStatus);
   const pyBadge = getStatusBadge(pyStatus);
+  const fbBadge = isFirebaseSyncEnabled
+    ? {
+        bg: "#ecfdf5",
+        border: "#a7f3d0",
+        dot: "#059669",
+        text: "#047857",
+        label: "SYNCED",
+      }
+    : {
+        bg: "#fff1f2",
+        border: "#fecdd3",
+        dot: "#e11d48",
+        text: "#be123c",
+        label: "DISABLED",
+      };
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
@@ -311,6 +330,52 @@ export default function HomeScreen() {
             </View>
           </View>
 
+          {/* Firebase Cloud Sync Status Row */}
+          <View style={styles.serverRow}>
+            <View style={styles.serverLeft}>
+              <View
+                style={[
+                  styles.serverIconCircle,
+                  { backgroundColor: "#fff7ed", borderColor: "#fed7aa" },
+                ]}
+              >
+                <FontAwesome name="database" size={13} color="#ea580c" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.serverName}>Firebase Cloud Sync</Text>
+                <Text style={styles.serverDetails} numberOfLines={1}>
+                  {isFirebaseSyncEnabled
+                    ? "Live Mesh Mirror • Active"
+                    : "Passive Updates Blocked • Disabled"}
+                </Text>
+              </View>
+            </View>
+            <View
+              style={[
+                styles.statusBadgePill,
+                {
+                  backgroundColor: fbBadge.bg,
+                  borderColor: fbBadge.border,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.statusBadgeDot,
+                  { backgroundColor: fbBadge.dot },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  { color: fbBadge.text },
+                ]}
+              >
+                {fbBadge.label}
+              </Text>
+            </View>
+          </View>
+
           {/* Action Buttons */}
           <View style={styles.syncButtonsRow}>
             <TouchableOpacity
@@ -326,7 +391,9 @@ export default function HomeScreen() {
               style={styles.safeDisconnectButton}
               onPress={handleDisconnectAll}
               disabled={
-                connectionStatus === "disconnected" && pyStatus === "disconnected"
+                connectionStatus === "disconnected" &&
+                pyStatus === "disconnected" &&
+                !isFirebaseSyncEnabled
               }
               activeOpacity={0.85}
             >
