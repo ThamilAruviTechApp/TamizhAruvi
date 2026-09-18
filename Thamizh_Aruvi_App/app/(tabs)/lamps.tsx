@@ -115,35 +115,53 @@ export default function OilLampsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="auto" />
-      <ScrollView contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.container} edges={[]}>
+      <StatusBar style="dark" />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.header}>
-          <Text style={styles.title}>Oil Lamps</Text>
-          <Text style={styles.subtitle}>Control traditional lighting</Text>
+          <Text style={styles.title}>குத்துவிளக்கு • Lamps</Text>
+          <Text style={styles.subtitle}>
+            Traditional 9-Flame Stage Lamp Tree
+          </Text>
         </View>
 
-        {/* Group Buttons */}
+        {/* Group Controls */}
         <View style={styles.groupControls}>
           <TouchableOpacity
-            style={[styles.groupButton, styles.allOnButton]}
+            style={[
+              styles.groupButton,
+              styles.allOnButton,
+              !isUIEnabled(isConnected) && styles.buttonDisabled,
+            ]}
             onPress={() => handleAllLampsToggle(true)}
             disabled={!isUIEnabled(isConnected)}
+            activeOpacity={0.85}
           >
-            <Text style={styles.groupButtonText}>All ON</Text>
+            <Text style={styles.groupButtonText}>Ignite All Lamps</Text>
           </TouchableOpacity>
+
           <TouchableOpacity
-            style={[styles.groupButton, styles.allOffButton]}
+            style={[
+              styles.groupButton,
+              styles.allOffButton,
+              !isUIEnabled(isConnected) && styles.buttonDisabled,
+            ]}
             onPress={() => handleAllLampsToggle(false)}
             disabled={!isUIEnabled(isConnected)}
+            activeOpacity={0.85}
           >
-            <Text style={styles.groupButtonText}>All OFF</Text>
+            <Text style={[styles.groupButtonText, styles.allOffButtonText]}>
+              Extinguish All
+            </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Tree Layout */}
+        {/* Tree Container */}
         <View style={styles.treeContainer}>
-          {/* Row 1: Single centered */}
+          {/* Row 1: Single centered (Lamp 1) */}
           <View style={styles.centeredRow}>
             <LampButton
               id={lamps[0].id}
@@ -155,7 +173,7 @@ export default function OilLampsScreen() {
           </View>
           <View style={styles.verticalBranch} />
 
-          {/* Row 2: Horizontal pair */}
+          {/* Row 2: Horizontal pair (Lamps 2 & 3) */}
           <View style={styles.rowContainer}>
             <LampButton
               id={lamps[1].id}
@@ -175,7 +193,7 @@ export default function OilLampsScreen() {
           </View>
           <View style={styles.verticalBranch} />
 
-          {/* Row 3: Single centered */}
+          {/* Row 3: Single centered (Lamp 4) */}
           <View style={styles.centeredRow}>
             <LampButton
               id={lamps[3].id}
@@ -187,7 +205,7 @@ export default function OilLampsScreen() {
           </View>
           <View style={styles.verticalBranch} />
 
-          {/* Row 4: Horizontal pair */}
+          {/* Row 4: Horizontal pair (Lamps 5 & 6) */}
           <View style={styles.rowContainer}>
             <LampButton
               id={lamps[4].id}
@@ -207,7 +225,7 @@ export default function OilLampsScreen() {
           </View>
           <View style={styles.verticalBranch} />
 
-          {/* Row 5: Single centered */}
+          {/* Row 5: Single centered (Lamp 7) */}
           <View style={styles.centeredRow}>
             <LampButton
               id={lamps[6].id}
@@ -219,7 +237,7 @@ export default function OilLampsScreen() {
           </View>
           <View style={styles.verticalBranch} />
 
-          {/* Row 6: Horizontal pair */}
+          {/* Row 6: Horizontal pair (Lamps 8 & 9) */}
           <View style={styles.rowContainer}>
             <LampButton
               id={lamps[7].id}
@@ -241,13 +259,24 @@ export default function OilLampsScreen() {
 
         {/* Status Card */}
         <View style={styles.statusCard}>
-          <Text style={styles.statusTitle}>Lamp Status</Text>
-          <Text style={styles.statusText}>
-            Active: {lamps.filter((lamp) => lamp.isOn).length} of 9 lamps
-          </Text>
-          <Text style={styles.statusText}>
-            Connection: {isConnected ? 'Connected' : 'Disconnected'}
-          </Text>
+          <Text style={styles.statusTitle}>Lamp Array Telemetry</Text>
+          <View style={styles.statusInfoRow}>
+            <Text style={styles.statusLabel}>Active Flames</Text>
+            <Text style={styles.statusValBold}>
+              {lamps.filter((lamp) => lamp.isOn).length} of 9 Lit
+            </Text>
+          </View>
+          <View style={styles.statusInfoRow}>
+            <Text style={styles.statusLabel}>Network Mesh</Text>
+            <Text
+              style={[
+                styles.statusValBold,
+                { color: isConnected ? '#059669' : '#e11d48' },
+              ]}
+            >
+              {isConnected ? 'Connected' : 'Disconnected'}
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -255,106 +284,140 @@ export default function OilLampsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.colors.background },
+  container: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
   content: {
     alignItems: 'center',
-    padding: Theme.spacing.md,
-    paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
+    padding: 16,
+    paddingBottom: Platform.OS === 'android' ? 90 : 70,
   },
-  header: { alignItems: 'center', marginBottom: Theme.spacing.xl },
+  header: {
+    alignItems: 'center',
+    marginBottom: 16,
+  },
   title: {
-    fontSize: Theme.fonts.size['3xl'],
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.bold,
-    color: Theme.colors.primary,
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0f172a',
     textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
+    marginBottom: 4,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontFamily: Theme.fonts.family.medium,
-    color: Theme.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
     textAlign: 'center',
   },
   groupControls: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: Theme.spacing.xl,
-    gap: Theme.spacing.md,
+    marginBottom: 20,
+    gap: 12,
     width: '100%',
   },
   groupButton: {
     flex: 1,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.borderRadius.lg,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 14,
     alignItems: 'center',
-    shadowColor: Theme.colors.shadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  allOnButton: { backgroundColor: Theme.colors.deviceOn },
-  allOffButton: { backgroundColor: Theme.colors.deviceOff },
+  allOnButton: {
+    backgroundColor: '#d97706',
+    borderWidth: 1,
+    borderColor: '#b45309',
+  },
+  allOffButton: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
   groupButtonText: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.bold,
-    color: Theme.colors.textInverse,
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
+  allOffButtonText: {
+    color: '#1e293b',
+  },
+  buttonDisabled: {
+    opacity: 0.5,
   },
   treeContainer: {
     width: '100%',
     alignItems: 'center',
     position: 'relative',
-    marginBottom: Theme.spacing.xl,
+    marginBottom: 16,
   },
   centeredRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 5,
+    marginBottom: 4,
   },
   rowContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 5,
+    marginBottom: 4,
   },
   horizontalBranch: {
-    width: 40,
+    width: 36,
     height: 4,
-    backgroundColor: Theme.colors.textSecondary,
-    marginHorizontal: 5,
+    backgroundColor: '#cbd5e1',
+    marginHorizontal: 4,
+    borderRadius: 2,
   },
   verticalBranch: {
     width: 4,
-    height: 40,
-    backgroundColor: Theme.colors.textSecondary,
-    marginVertical: 5,
+    height: 30,
+    backgroundColor: '#cbd5e1',
+    marginVertical: 3,
+    borderRadius: 2,
   },
   statusCard: {
-    backgroundColor: Theme.colors.surface,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.borderRadius.lg,
-    shadowColor: Theme.colors.shadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
     width: '100%',
-    marginTop: 20,
+    marginTop: 8,
   },
   statusTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.semibold,
-    color: Theme.colors.text,
-    marginBottom: Theme.spacing.xs,
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 10,
+    letterSpacing: -0.2,
   },
-  statusText: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
-    marginBottom: Theme.spacing.xs,
+  statusInfoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  statusLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  statusValBold: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0f172a',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
 });

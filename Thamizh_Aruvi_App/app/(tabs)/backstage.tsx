@@ -194,22 +194,27 @@ export default function BackstageScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <StatusBar style="auto" />
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
+      <StatusBar style="dark" />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.scrollView}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.header}>
           <Text style={styles.title}>Backstage LEDs</Text>
+          <Text style={styles.subtitle}>RGB Wash Array & Dynamic Stage Effects</Text>
         </View>
 
         {/* Main Controls */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Main Controls</Text>
+          <Text style={styles.cardTitle}>Main Power & Master Levels</Text>
           <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Enable/Disable</Text>
+            <Text style={styles.controlLabel}>Power State</Text>
             <Switch
               value={ledState.isOn}
               onValueChange={handlePowerToggle}
-              trackColor={{ false: Theme.colors.gray, true: Theme.colors.primary }}
-              thumbColor={Theme.colors.white}
+              trackColor={{ false: '#cbd5e1', true: '#0284c7' }}
+              thumbColor={'#ffffff'}
               disabled={!isUIEnabled(isConnected)}
             />
           </View>
@@ -232,7 +237,7 @@ export default function BackstageScreen() {
 
         {/* Pattern Selector */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>LED Pattern</Text>
+          <Text style={styles.cardTitle}>Lighting Effect Pattern</Text>
           <PatternPicker
             patterns={LED_PATTERNS}
             selectedPattern={ledState.effect.toString()}
@@ -243,7 +248,7 @@ export default function BackstageScreen() {
 
         {/* Sequence Selector */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Sequences</Text>
+          <Text style={styles.cardTitle}>Preset Sequences</Text>
           <SequenceButtons
             activeSequence={ledState.sequence}
             onSelectSequence={handleSequenceSelect}
@@ -253,22 +258,34 @@ export default function BackstageScreen() {
 
         {/* Status Display */}
         <View style={styles.card}>
-          <Text style={styles.statusTitle}>Backstage LED Status</Text>
-          <Text style={styles.statusText}>
-            Brightness: {ledState.brightness}%
-          </Text>
-          <Text style={styles.statusText}>
-            Speed: {ledState.speed}
-          </Text>
-          <Text style={styles.statusText}>
-            Sequence: {ledState.sequence}
-          </Text>
-          <Text style={styles.statusText}>
-            Effect: {ledState.effect}
-          </Text>
-          <Text style={styles.statusText}>
-            Connection: {isConnected ? 'Connected' : 'Disconnected'}
-          </Text>
+          <Text style={styles.statusTitle}>Backstage Telemetry</Text>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Brightness</Text>
+            <Text style={styles.statusValBold}>{ledState.brightness}%</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Effect Speed</Text>
+            <Text style={styles.statusValBold}>{ledState.speed}%</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Active Sequence</Text>
+            <Text style={styles.statusValBold}>Seq #{ledState.sequence}</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Effect Mode</Text>
+            <Text style={styles.statusValBold}>Pattern #{ledState.effect}</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Network Mesh</Text>
+            <Text
+              style={[
+                styles.statusValBold,
+                { color: isConnected ? '#059669' : '#e11d48' },
+              ]}
+            >
+              {isConnected ? 'ONLINE' : 'DISCONNECTED'}
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -278,72 +295,89 @@ export default function BackstageScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: '#f8fafc',
   },
   scrollView: {
     flex: 1,
   },
   content: {
-    padding: Theme.spacing.md,
-    paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
+    padding: 16,
+    paddingBottom: Platform.OS === 'android' ? 90 : 70,
   },
   header: {
     alignItems: 'center',
-    marginBottom: Theme.spacing.lg,
+    marginBottom: 16,
   },
   title: {
-    fontSize: Theme.fonts.size.title,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.primary,
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0f172a',
     textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
+    marginBottom: 4,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
     textAlign: 'center',
-    marginBottom: Theme.spacing.xl,
   },
   card: {
-    backgroundColor: Theme.colors.white,
-    borderRadius: Theme.borderRadius.lg,
-    marginBottom: Theme.spacing.lg,
-    padding: Theme.spacing.md,
-    ...Theme.shadows.md,
+    backgroundColor: '#ffffff',
+    borderRadius: 18,
+    marginBottom: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
   },
   cardTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.md,
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 12,
+    letterSpacing: -0.2,
   },
   controlRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: 8,
   },
   sliderControlRow: {
     alignItems: 'stretch',
+    marginTop: 4,
   },
   controlLabel: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#334155',
   },
   statusTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.md,
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 10,
+    letterSpacing: -0.2,
   },
-  statusText: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.xs,
+  statusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  statusLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  statusValBold: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0f172a',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
 });

@@ -334,4 +334,32 @@ export const FirebaseService = {
         callback,
       ),
   },
+
+  kingcontrol: {
+    setLightState: (lightId: number, state: "ON" | "OFF") =>
+      FirebaseService.setDeviceState(
+        `tamizhAruvi/kingcontrol/light${lightId}/power`,
+        state,
+      ),
+
+    setAllLightsState: async (state: "ON" | "OFF") => {
+      await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          FirebaseService.setDeviceState(
+            `tamizhAruvi/kingcontrol/light${i + 1}/power`,
+            state,
+          ),
+        ),
+      );
+    },
+
+    subscribeLightState: (
+      lightId: number,
+      callback: (state: string | null) => void,
+    ) =>
+      FirebaseService.subscribeToDeviceState(
+        `tamizhAruvi/kingcontrol/light${lightId}/power`,
+        callback,
+      ),
+  },
 };
