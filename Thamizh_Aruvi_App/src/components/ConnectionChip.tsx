@@ -6,56 +6,69 @@ type ConnectionStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
 interface ConnectionChipProps {
   status: ConnectionStatus;
+  label?: string;
+  dotOnly?: boolean;
   style?: any;
 }
 
-export const ConnectionChip: React.FC<ConnectionChipProps> = ({ status, style }) => {
+export const ConnectionChip: React.FC<ConnectionChipProps> = ({
+  status,
+  label,
+  dotOnly = false,
+  style,
+}) => {
   const getStatusConfig = () => {
     switch (status) {
       case 'connected':
         return {
-          backgroundColor: Theme.colors.connected,
-          indicatorColor: Theme.colors.white,
+          color: Theme.colors.connected,
           text: 'Connected',
-          textColor: Theme.colors.white,
         };
       case 'connecting':
         return {
-          backgroundColor: Theme.colors.connecting,
-          indicatorColor: Theme.colors.white,
+          color: Theme.colors.connecting,
           text: 'Connecting...',
-          textColor: Theme.colors.white,
         };
       case 'disconnected':
         return {
-          backgroundColor: Theme.colors.textSecondary,
-          indicatorColor: Theme.colors.white,
+          color: Theme.colors.textSecondary,
           text: 'Disconnected',
-          textColor: Theme.colors.white,
         };
       case 'error':
         return {
-          backgroundColor: Theme.colors.error,
-          indicatorColor: Theme.colors.white,
+          color: Theme.colors.error,
           text: 'Error',
-          textColor: Theme.colors.white,
         };
       default:
         return {
-          backgroundColor: Theme.colors.textSecondary,
-          indicatorColor: Theme.colors.white,
+          color: Theme.colors.textSecondary,
           text: 'Unknown',
-          textColor: Theme.colors.white,
         };
     }
   };
 
   const config = getStatusConfig();
+  const displayText = label ? `${label}: ${config.text}` : config.text;
+
+  if (dotOnly) {
+    return (
+      <View
+        style={[
+          styles.dotOuter,
+          { backgroundColor: config.color + '22', borderColor: config.color + '55' },
+          style,
+        ]}
+        accessibilityLabel={displayText}
+      >
+        <View style={[styles.dotInner, { backgroundColor: config.color }]} />
+      </View>
+    );
+  }
 
   return (
-    <View style={[styles.container, { backgroundColor: config.backgroundColor }, style]}>
-      <View style={[styles.indicator, { backgroundColor: config.indicatorColor }]} />
-      <Text style={[styles.text, { color: config.textColor }]}>{config.text}</Text>
+    <View style={[styles.container, { backgroundColor: config.color }, style]}>
+      <View style={[styles.indicator, { backgroundColor: Theme.colors.white }]} />
+      <Text style={[styles.text, { color: Theme.colors.white }]}>{displayText}</Text>
     </View>
   );
 };
@@ -79,5 +92,18 @@ const styles = StyleSheet.create({
     fontSize: Theme.fonts.size.sm,
     fontWeight: Theme.fonts.weight.medium,
     fontFamily: Theme.fonts.family.regular,
+  },
+  dotOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dotInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
 });

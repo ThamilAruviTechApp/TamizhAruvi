@@ -18,7 +18,7 @@ function TabBarIcon(props: {
 }
 
 function TabLayout() {
-  const { connectionStatus } = useConnection();
+  const { connectionStatus, pythonStatus } = useConnection();
   const router = useRouter();
 
   return (
@@ -68,7 +68,7 @@ function TabLayout() {
               gap: 12,
             }}
           >
-            <ConnectionChip status={connectionStatus} />
+            <ConnectionChip status={connectionStatus} dotOnly label="MQTT" />
             <TouchableOpacity
               onPress={() => router.push("/settings" as any)}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -153,6 +153,39 @@ function TabLayout() {
         options={{
           title: "BLCC",
           headerTitle: "BLCC Backdrop Cue",
+          headerRight: () => (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                marginRight: 15,
+                gap: 12,
+              }}
+            >
+              <ConnectionChip status={pythonStatus} dotOnly label="Python" />
+              <TouchableOpacity
+                onPress={() => router.push("/settings" as any)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityLabel="Server Settings"
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  backgroundColor: "#f1f5f9",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: 1,
+                  borderColor: "#e2e8f0",
+                }}
+              >
+                <FontAwesome
+                  name="cog"
+                  size={16}
+                  color={Theme.colors.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
+          ),
           tabBarIcon: ({ color }) => (
             <TabBarIcon name="music" color={String(color)} />
           ),
