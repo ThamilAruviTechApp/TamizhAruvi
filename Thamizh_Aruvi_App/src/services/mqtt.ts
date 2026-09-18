@@ -91,14 +91,17 @@ export class MQTTProvider {
     return this.deviceName;
   }
 
+  private sessionSuffix: string = Math.random().toString(36).slice(2, 7);
+
   public getClientId(): string {
-    return MQTTProvider.formatClientId(this.deviceName);
+    return MQTTProvider.formatClientId(this.deviceName, this.sessionSuffix);
   }
 
-  public static formatClientId(deviceName: string): string {
+  public static formatClientId(deviceName: string, suffix?: string): string {
     const cleaned = (deviceName || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
+    const s = suffix ? `_${suffix}` : "";
     return cleaned
-      ? `taruvi_${cleaned}`
+      ? `taruvi_${cleaned}${s}`
       : `taruvi_client_${Math.random().toString(16).slice(2, 8)}`;
   }
 
@@ -182,7 +185,7 @@ export class MQTTProvider {
           clientId,
           clean: true,
           connectTimeout: 5000,
-          reconnectPeriod: 3000,
+          reconnectPeriod: 5000,
         });
 
         this.client = client;
@@ -199,8 +202,10 @@ export class MQTTProvider {
         });
 
         client.on("reconnect", () => {
-          //console.log("MQTT reconnecting...");
-          this.setStatus("connecting");
+          // Only flip to connecting if not currently in error, avoiding rapid UI toggling
+          if (this.status !== "error") {
+            this.setStatus("connecting");
+          }
         });
 
         client.on("close", () => {

@@ -1,10 +1,10 @@
-﻿import blccWs, { BlccWsStatus } from '@/src/services/blccWebSocket';
+import blccWs, { BlccWsStatus } from '@/src/services/blccWebSocket';
 import { Theme } from '@/src/utils/theme';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,7 +19,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// ---- Config Data ----
+// ──────────────────────────────────────────────────────────────
+// Config Data
+// ──────────────────────────────────────────────────────────────
+
 export const PORTION_TYPES = [
   { id: 'MELODY', label: 'Melody / Vocal', desc: 'Smooth envelope-follow on vocal/mid band', color: '#10B981' },
   { id: 'BEAT', label: 'Beat Position', desc: 'Flashes on detected transients/onsets', color: '#F97316' },
@@ -29,31 +32,37 @@ export const PORTION_TYPES = [
 ];
 
 export const SEQUENCES = [
-  { id: 'MULTIBAND', label: 'Multiband Pairs (Low/Mid/High)' },
-  { id: 'VOCAL', label: 'Vocal Spotlight (Center glow)' },
-  { id: 'VOCAL_CENTROID', label: 'Vocal Spotlight + Centroid' },
-  { id: 'CENTROID', label: 'Spectral Centroid Sweep (Bass <-> Treble)' },
-  { id: 'DYNAMICS', label: 'Dynamics (Build & Drop Waves)' },
-  { id: 'ALL_PULSE', label: 'All-Together Pulse' },
-  { id: 'DEPTH_SWEEP', label: 'Depth-Pair Sweep (Front/Mid/Back)' },
-  { id: 'LR_ALTERNATE', label: 'Left <-> Right Alternate' },
-  { id: 'CHASE', label: 'Chase (Perimeter)' },
-  { id: 'BUILDING_PAIRS', label: 'Building Pairs (2 -> 4 -> 6)' },
-  { id: 'LR_FILL', label: 'Left-to-Right Fill' },
-  { id: 'EMBER', label: 'Ember (Breathing Wave)' },
   { id: 'BASELINE', label: 'Baseline / Idle' },
-  { id: 'BLACKOUT', label: 'Blackout' },
+  { id: 'BLACKOUT', label: 'Blackout (hard)' },
+  { id: 'DEPTH_SWEEP', label: 'Depth-Pair Sweep' },
+  { id: 'LR_ALTERNATE', label: 'Left <-> Right Alternate' },
+  { id: 'CHASE', label: 'Chase' },
+  { id: 'ALL_PULSE', label: 'All-Together Pulse' },
+  { id: 'MULTIBAND', label: 'Multiband Pairs' },
+  { id: 'EMBER', label: 'Ember (soft dialogue)' },
+  { id: 'DYNAMICS', label: 'Dynamics (build/drop)' },
+  { id: 'CENTROID', label: 'Spectral Centroid Sweep' },
+  { id: 'VOCAL', label: 'Vocal Spotlight' },
+  { id: 'VOCAL_CENTROID', label: 'Vocal Spotlight + Centroid' },
+  { id: 'BUILDING_PAIRS', label: 'Building Pairs (2->4->6)' },
+  { id: 'LR_FILL', label: 'Left-to-Right Fill' },
 ];
 
 export const DEFAULT_SEQUENCE: Record<string, string> = {
   MELODY: 'VOCAL',
-  BEAT: 'ALL_PULSE',
-  FAST_BEAT: 'DYNAMICS',
+  BEAT: 'CHASE',
+  FAST_BEAT: 'BUILDING_PAIRS',
   COMBINED: 'MULTIBAND',
-  STATIC: 'EMBER',
+  STATIC: 'BASELINE',
 };
 
-const STORAGE_KEY = '@backdrop_cue_events_v1';
+// Bumped to v4 so browsers/apps with older data pick up the new
+// per-track portions, where every song keeps its own timeline.
+const STORAGE_KEY = '@backdrop_cue_events_v4';
+
+// ──────────────────────────────────────────────────────────────
+// Helpers
+// ──────────────────────────────────────────────────────────────
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -119,6 +128,10 @@ export const validateDuration = (
   return { valid: true, duration: d };
 };
 
+// ──────────────────────────────────────────────────────────────
+// Interfaces
+// ──────────────────────────────────────────────────────────────
+
 interface Portion {
   id: string;
   label: string;
@@ -128,11 +141,25 @@ interface Portion {
   sequence: string;
 }
 
+interface Track {
+  id: string;
+  name: string;
+  audioPath: string;
+  portions: Portion[];
+}
+
 interface CueEvent {
   id: string;
   name: string;
   portions: Portion[];
+  audioPath?: string;
+  tracks?: Track[];
+  activeTrackId?: string | null;
 }
+
+// ──────────────────────────────────────────────────────────────
+// Factory Functions
+// ──────────────────────────────────────────────────────────────
 
 const newPortion = (startTime = 0): Portion => ({
   id: uid(),
@@ -146,31 +173,206 @@ const newPortion = (startTime = 0): Portion => ({
 const newEvent = (name: string): CueEvent => ({
   id: uid(),
   name,
+  audioPath: '',
   portions: [newPortion(0)],
 });
 
-const defaultEvents = (): CueEvent[] => [newEvent('Untitled Event')];
+// ──────────────────────────────────────────────────────────────
+// Pre-loaded Confirmed Timelines
+// ──────────────────────────────────────────────────────────────
+
+const CONFIRMED_TIMELINE: [number, number, string, string, string][] = [
+  [0,    37,   'Dialogue - Opener',    'STATIC',   'BLACKOUT'],
+  [37,   197,  'Vocal + Centroid',     'COMBINED', 'VOCAL_CENTROID'],
+  [197,  215,  'Dialogue',             'STATIC',   'BLACKOUT'],
+  [215,  313,  'Multiband Pairs',      'COMBINED', 'MULTIBAND'],
+  [313,  331,  'Dialogue',             'STATIC',   'BLACKOUT'],
+  [331,  473,  'Dynamics',             'COMBINED', 'DYNAMICS'],
+  [473,  487,  'Dialogue (short)',     'STATIC',   'EMBER'],
+  [487,  604,  'Depth-Pair Sweep',     'FAST_BEAT','DEPTH_SWEEP'],
+  [604,  614,  'Dialogue (short)',     'STATIC',   'EMBER'],
+  [614,  725,  'All-Together Pulse',   'COMBINED', 'ALL_PULSE'],
+  [725,  744,  'Dialogue',             'STATIC',   'BLACKOUT'],
+  [744,  977,  'Vocal Spotlight',      'COMBINED', 'VOCAL'],
+  [977,  988,  'Dialogue (short)',     'STATIC',   'EMBER'],
+  [988,  1094, 'Multiband Pairs',      'COMBINED', 'MULTIBAND'],
+  [1094, 1104, 'Dialogue (short)',     'STATIC',   'EMBER'],
+  [1104, 1264, 'Spectral Centroid',    'COMBINED', 'CENTROID'],
+  [1264, 1287, 'Dialogue - Closer',    'STATIC',   'BLACKOUT'],
+];
+
+const MIDDLE_TIMELINE: [number, number, string, string, string][] = [
+  [0,   130, 'Multiband Pairs',         'COMBINED',  'MULTIBAND'],
+  [130, 240, 'Spectral Centroid Sweep',  'COMBINED',  'CENTROID'],
+  [240, 390, 'Dynamics',                 'COMBINED',  'DYNAMICS'],
+  [390, 498, 'Building Pairs',           'FAST_BEAT', 'BUILDING_PAIRS'],
+  [498, 610, 'All-Together Phase',       'COMBINED',  'ALL_PULSE'],
+  [610, 683, 'Dynamics',                 'COMBINED',  'DYNAMICS'],
+  [683, 853, 'All-Together Pulse',       'COMBINED',  'ALL_PULSE'],
+];
+
+const VOCAL_TRACKS: [string, string][] = [
+  ['Vocal 01 - Tamizhi', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\01. Tamizhi updated.wav'],
+  ['Vocal 02 - Kabaddi Kabaddi', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\02. Kabaddi-Kabaddi-MassTamilan.org_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 03 - Pesamale', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\03. Pesamale Kareoke FL Mastered.wav'],
+  ['Vocal 04 - Vazhithunaiye', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\04. Vazhithunaiye_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 05 - Innum Konjam Neram', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\05. Innum-Konjam-Neram_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 06 - Oo Aaiye Aiye', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\06. oo aaiye aiye Mastered.wav'],
+  ['Vocal 07 - Rangola', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\07. Rangola_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 08 - Andangkaka Kondakari', 'c:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\08. Anniyan_Andangkaka_Kondakari_-_Lyrical_Video_Vikram__no_vocals_split_by_lalalai.wav'],
+  ['Vocal 09 - Poraney Poraney', 'c:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\09. Poraney-Poraney_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 10 - Pattampoochi', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\10. Pattampoochi_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 11 - Uppukaruvaadu', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\11. Uppukaruvaadu updated.wav'],
+  ['Vocal 12 - Kokkarakko', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\12. Kokkarakko_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+  ['Vocal 13 - Otha Sollaala', 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Vocal audio\\13. Otha-Sollaala_no_vocals_split_by_lalalai.mp3.mpeg.wav'],
+];
+
+const timelineToPortions = (timeline: [number, number, string, string, string][]): Portion[] =>
+  timeline.map(([start, end, label, type, sequence]) => ({
+    id: uid(),
+    label,
+    startTime: start,
+    duration: end - start,
+    type,
+    sequence,
+  }));
+
+const confirmedEvent = (): CueEvent => ({
+  id: uid(),
+  name: 'Dance - Main Performance',
+  audioPath: 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Dance audio\\Last performance track with voicee.mp3.mpeg.wav',
+  portions: timelineToPortions(CONFIRMED_TIMELINE),
+});
+
+const confirmedMiddleEvent = (): CueEvent => ({
+  id: uid(),
+  name: 'Dance - Middle Performance',
+  audioPath: 'C:\\Desktop\\Maathu\\Thamizharuvi\\Backdrop controller\\Dance audio\\Thamizharuvi middle performance final draft track.mp3.mpeg.wav',
+  portions: timelineToPortions(MIDDLE_TIMELINE),
+});
+
+/**
+ * Creates a grouped event with multiple songs (tracks) under one tab.
+ * Each track carries its own independently-authored portion timeline.
+ */
+const groupedEvent = (
+  name: string,
+  tracksList: [string, string][],
+  defaultSequence = 'VOCAL',
+  portionLabel = 'Vocal Spotlight - full song',
+): CueEvent => {
+  const makeDefaultPortions = (): Portion[] => [{
+    id: uid(),
+    label: portionLabel,
+    startTime: 0,
+    duration: 99 * 60,
+    type: 'MELODY',
+    sequence: defaultSequence,
+  }];
+  const tracks: Track[] = tracksList.map(([tname, audioPath]) => ({
+    id: uid(),
+    name: tname,
+    audioPath,
+    portions: makeDefaultPortions(),
+  }));
+  return {
+    id: uid(),
+    name,
+    tracks,
+    activeTrackId: tracks[0]?.id || null,
+    audioPath: tracks[0]?.audioPath || '',
+    portions: [], // unused for grouped events — each track carries its own
+  };
+};
+
+const defaultEvents = (): CueEvent[] => [
+  confirmedEvent(),
+  confirmedMiddleEvent(),
+  groupedEvent('Vocal Event 1', VOCAL_TRACKS.slice(0, 7)),
+  groupedEvent('Vocal Event 2', VOCAL_TRACKS.slice(7)),
+  groupedEvent('Drama Event 1', [], 'BASELINE', 'Drama portion - full track'),
+  groupedEvent('Drama Event 2', [], 'BASELINE', 'Drama portion - full track'),
+];
+
+// ──────────────────────────────────────────────────────────────
+// Component
+// ──────────────────────────────────────────────────────────────
 
 export default function BlccScreen() {
   const router = useRouter();
+
+  // ---- Core State ----
   const [events, setEvents] = useState<CueEvent[]>(defaultEvents());
   const [activeEventId, setActiveEventId] = useState<string>(events[0]?.id);
   const [activePortionId, setActivePortionId] = useState<string | null>(null);
-  const [view, setView] = useState<'live' | 'author'>('live');
+  const [view, setView] = useState<'live' | 'author' | 'patterns'>('live');
+  const [activeManualSequence, setActiveManualSequence] = useState<string | null>(null);
+
+  // ---- WebSocket State ----
   const [wsStatus, setWsStatus] = useState<BlccWsStatus>(blccWs.getStatus());
-  const [isPaused, setIsPaused] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
 
-  // Picker modals state
+  // ---- Auto-Advance / Showtime State ----
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [showStartTime, setShowStartTime] = useState<number | null>(null);
+  const [pausedElapsed, setPausedElapsed] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+
+  // ---- Track Loading State ----
+  const [trackStatus, setTrackStatus] = useState<'none' | 'loading' | 'ready' | 'error'>('none');
+  const [trackInfo, setTrackInfo] = useState<any>(null);
+
+  // ---- Picker Modal State ----
   const [pickerModal, setPickerModal] = useState<{
     visible: boolean;
     portionId: string;
     kind: 'type' | 'sequence';
   }>({ visible: false, portionId: '', kind: 'type' });
 
+  // ---- Refs ----
+  const activePortionIdRef = useRef(activePortionId);
+  activePortionIdRef.current = activePortionId;
+
+  // ──────────────────────────────────────────────────────────
+  // Derived State
+  // ──────────────────────────────────────────────────────────
+
+  const activeEvent = events.find((e) => e.id === activeEventId) || events[0];
+
+  // For grouped events, portions come from the currently-selected track;
+  // for plain events, they come from the event itself.
+  const activeTrack = activeEvent.tracks
+    ? activeEvent.tracks.find((t) => t.id === activeEvent.activeTrackId) || null
+    : null;
+  const activePortions: Portion[] = activeEvent.tracks
+    ? (activeTrack?.portions || [])
+    : activeEvent.portions;
+
+  const totalDuration = activePortions.reduce((sum, p) => sum + p.duration, 0);
+
+  // ──────────────────────────────────────────────────────────
+  // Effects
+  // ──────────────────────────────────────────────────────────
+
   // Subscribe to WebSocket status
   useEffect(() => {
     const unsub = blccWs.addStatusListener(setWsStatus);
+    return () => unsub();
+  }, []);
+
+  // Subscribe to WebSocket messages for track loading status
+  useEffect(() => {
+    const unsub = blccWs.addMessageListener((msg: any) => {
+      if (msg.status === 'loading') {
+        setTrackStatus('loading');
+      } else if (msg.status === 'track_ready') {
+        setTrackStatus('ready');
+        setTrackInfo({ path: msg.path, duration: msg.duration });
+      } else if (msg.status === 'load_error') {
+        setTrackStatus('error');
+        setTrackInfo({ error: msg.message });
+      }
+    });
     return () => unsub();
   }, []);
 
@@ -193,7 +395,28 @@ export default function BlccScreen() {
     loadEvents();
   }, []);
 
-  // Save events to AsyncStorage
+  // Auto-advance timer
+  useEffect(() => {
+    if (!autoPlay || !showStartTime) return;
+    const interval = setInterval(() => {
+      const e = (Date.now() - showStartTime) / 1000;
+      setElapsed(e);
+      // Find the portion that covers the current elapsed time
+      const current = activePortions.find(
+        (p) => e >= p.startTime && e < p.startTime + p.duration,
+      );
+      if (current && current.id !== activePortionIdRef.current) {
+        triggerPortion(current);
+      }
+    }, 250);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlay, showStartTime, activeEventId, JSON.stringify(activePortions)]);
+
+  // ──────────────────────────────────────────────────────────
+  // Save Helper
+  // ──────────────────────────────────────────────────────────
+
   const saveEvents = async (newEvs: CueEvent[]) => {
     setEvents(newEvs);
     try {
@@ -203,9 +426,10 @@ export default function BlccScreen() {
     }
   };
 
-  const activeEvent = events.find((e) => e.id === activeEventId) || events[0];
+  // ──────────────────────────────────────────────────────────
+  // WebSocket Actions
+  // ──────────────────────────────────────────────────────────
 
-  // ---- WebSocket Actions ----
   const handleConnectWS = async () => {
     setIsConnecting(true);
     try {
@@ -229,7 +453,10 @@ export default function BlccScreen() {
     }
   };
 
-  // ---- Event Management ----
+  // ──────────────────────────────────────────────────────────
+  // Event Management
+  // ──────────────────────────────────────────────────────────
+
   const addEvent = () => {
     const ev = newEvent(`Event ${events.length + 1}`);
     const updated = [...events, ev];
@@ -238,8 +465,11 @@ export default function BlccScreen() {
   };
 
   const renameEvent = (id: string, name: string) => {
-    const updated = events.map((e) => (e.id === id ? { ...e, name } : e));
-    saveEvents(updated);
+    saveEvents(events.map((e) => (e.id === id ? { ...e, name } : e)));
+  };
+
+  const updateEventAudioPath = (id: string, audioPath: string) => {
+    saveEvents(events.map((e) => (e.id === id ? { ...e, audioPath } : e)));
   };
 
   const deleteEvent = (id: string) => {
@@ -260,23 +490,134 @@ export default function BlccScreen() {
     ]);
   };
 
-  // ---- Portion Management ----
-  const updatePortions = (portions: Portion[]) => {
-    const updated = events.map((e) =>
-      e.id === activeEvent.id ? { ...e, portions } : e,
+  // ──────────────────────────────────────────────────────────
+  // Track Management (within grouped events)
+  // ──────────────────────────────────────────────────────────
+
+  const setActiveTrackForEditing = (trackId: string) => {
+    saveEvents(
+      events.map((e) =>
+        e.id === activeEvent.id ? { ...e, activeTrackId: trackId } : e,
+      ),
     );
-    saveEvents(updated);
+  };
+
+  const addTrack = () => {
+    const track: Track = {
+      id: uid(),
+      name: `Song ${(activeEvent.tracks?.length || 0) + 1}`,
+      audioPath: '',
+      portions: [
+        {
+          id: uid(),
+          label: 'Full song',
+          startTime: 0,
+          duration: 99 * 60,
+          type: 'MELODY',
+          sequence: 'VOCAL',
+        },
+      ],
+    };
+    const tracks = [...(activeEvent.tracks || []), track];
+    saveEvents(
+      events.map((e) =>
+        e.id === activeEvent.id
+          ? { ...e, tracks, activeTrackId: e.activeTrackId || track.id }
+          : e,
+      ),
+    );
+  };
+
+  const renameTrack = (trackId: string, name: string) => {
+    saveEvents(
+      events.map((e) =>
+        e.id === activeEvent.id
+          ? { ...e, tracks: e.tracks?.map((t) => (t.id === trackId ? { ...t, name } : t)) }
+          : e,
+      ),
+    );
+  };
+
+  const updateTrackPath = (trackId: string, audioPath: string) => {
+    saveEvents(
+      events.map((e) =>
+        e.id === activeEvent.id
+          ? {
+              ...e,
+              tracks: e.tracks?.map((t) => (t.id === trackId ? { ...t, audioPath } : t)),
+            }
+          : e,
+      ),
+    );
+  };
+
+  const deleteTrack = (trackId: string) => {
+    saveEvents(
+      events.map((e) =>
+        e.id === activeEvent.id
+          ? {
+              ...e,
+              tracks: e.tracks?.filter((t) => t.id !== trackId),
+              activeTrackId: e.activeTrackId === trackId ? null : e.activeTrackId,
+            }
+          : e,
+      ),
+    );
+  };
+
+  const selectTrack = (track: Track) => {
+    if (!track.audioPath || !track.audioPath.trim()) {
+      Alert.alert('No Audio Path', "This song has no audio path set yet — add one in the Authoring tab first.");
+      return;
+    }
+    saveEvents(
+      events.map((e) =>
+        e.id === activeEvent.id
+          ? { ...e, activeTrackId: track.id, audioPath: track.audioPath }
+          : e,
+      ),
+    );
+    setTrackStatus('loading');
+    setTrackInfo(null);
+    resetShow();
+    sendCommand({ cmd: 'load_track', path: track.audioPath.trim(), event: activeEvent.name });
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // Portion Management
+  // ──────────────────────────────────────────────────────────
+
+  const updatePortions = (portions: Portion[]) => {
+    if (activeEvent.tracks) {
+      // Write into the specific active track's portions
+      saveEvents(
+        events.map((e) =>
+          e.id === activeEvent.id
+            ? {
+                ...e,
+                tracks: e.tracks?.map((t) =>
+                  t.id === e.activeTrackId ? { ...t, portions } : t,
+                ),
+              }
+            : e,
+        ),
+      );
+    } else {
+      saveEvents(
+        events.map((e) => (e.id === activeEvent.id ? { ...e, portions } : e)),
+      );
+    }
   };
 
   const addPortion = () => {
-    const last = activeEvent.portions[activeEvent.portions.length - 1];
+    const last = activePortions[activePortions.length - 1];
     const start = last ? last.startTime + last.duration : 0;
-    updatePortions([...activeEvent.portions, newPortion(start)]);
+    updatePortions([...activePortions, newPortion(start)]);
   };
 
   const updatePortion = (id: string, field: keyof Portion, value: any) => {
     updatePortions(
-      activeEvent.portions.map((p) => {
+      activePortions.map((p) => {
         if (p.id !== id) return p;
         const next = { ...p, [field]: value };
         if (field === 'type') next.sequence = DEFAULT_SEQUENCE[value] || 'VOCAL';
@@ -289,7 +630,6 @@ export default function BlccScreen() {
     const res = parseAndValidateTime(text);
     if (!res.valid) {
       Alert.alert('Invalid Start Time', res.error || 'Please enter time in MM:SS format (e.g. 01:30).');
-      // Re-trigger update to reset display to valid time
       updatePortion(id, 'startTime', currentStartTime);
       return;
     }
@@ -300,7 +640,6 @@ export default function BlccScreen() {
     const res = validateDuration(text);
     if (!res.valid) {
       Alert.alert('Invalid Duration', res.error || 'Duration must be at least 1 second.');
-      // Re-trigger update to reset display to valid duration
       updatePortion(id, 'duration', currentDuration);
       return;
     }
@@ -308,49 +647,86 @@ export default function BlccScreen() {
   };
 
   const deletePortion = (id: string) => {
-    updatePortions(activeEvent.portions.filter((p) => p.id !== id));
+    updatePortions(activePortions.filter((p) => p.id !== id));
   };
 
   const movePortion = (id: string, dir: number) => {
-    const idx = activeEvent.portions.findIndex((p) => p.id === id);
+    const idx = activePortions.findIndex((p) => p.id === id);
     const swapWith = idx + dir;
-    if (swapWith < 0 || swapWith >= activeEvent.portions.length) return;
-    const arr = [...activeEvent.portions];
+    if (swapWith < 0 || swapWith >= activePortions.length) return;
+    const arr = [...activePortions];
     [arr[idx], arr[swapWith]] = [arr[swapWith], arr[idx]];
     updatePortions(arr);
   };
 
-  // ---- Showtime Live Triggers ----
-  const startShow = () => {
-    sendCommand({
-      cmd: 'start_event',
-      event: activeEvent.name,
-    });
-    setIsPaused(false);
-  };
+  // ──────────────────────────────────────────────────────────
+  // Audio Loading
+  // ──────────────────────────────────────────────────────────
 
-  const togglePause = () => {
-    if (isPaused) {
-      sendCommand({ cmd: 'resume_event' });
-      setIsPaused(false);
-    } else {
-      sendCommand({ cmd: 'pause_event' });
-      setIsPaused(true);
+  const loadTrack = () => {
+    if (!activeEvent.audioPath || !activeEvent.audioPath.trim()) {
+      Alert.alert('No Audio Path', 'Enter the audio file path for this event first.');
+      return;
     }
+    setTrackStatus('loading');
+    setTrackInfo(null);
+    resetShow();
+    sendCommand({ cmd: 'load_track', path: activeEvent.audioPath.trim(), event: activeEvent.name });
   };
 
+  // ──────────────────────────────────────────────────────────
+  // Showtime — Auto-Advance & Live Triggers
+  // ──────────────────────────────────────────────────────────
+
+  /**
+   * Stops the browser-side auto-advance without touching the backend's audio.
+   * Called before any manual override so the schedule doesn't fight the operator.
+   */
+  const pauseAutoAdvanceOnly = () => {
+    setPausedElapsed(elapsed);
+    setAutoPlay(false);
+  };
+
+  const startShow = () => {
+    if (pausedElapsed === 0) {
+      // Fresh start — tell the backend to load and play from 0
+      sendCommand({ cmd: 'start_event', event: activeEvent.name });
+    } else {
+      // Resuming from a pause — tell the backend to un-mute and continue
+      sendCommand({ cmd: 'resume_event' });
+    }
+    setShowStartTime(Date.now() - pausedElapsed * 1000);
+    setAutoPlay(true);
+  };
+
+  /**
+   * Full pause: stops auto-advance AND tells the backend to pause audio.
+   */
+  const pauseShow = () => {
+    pauseAutoAdvanceOnly();
+    sendCommand({ cmd: 'pause_event' });
+  };
+
+  const resetShow = () => {
+    setAutoPlay(false);
+    setPausedElapsed(0);
+    setElapsed(0);
+    setShowStartTime(null);
+    setActivePortionId(null);
+  };
+
+  // ---- Preview ----
   const previewPortion = (portion: Portion) => {
-    setActivePortionId(portion.id);
     sendCommand({
       cmd: 'preview_portion',
       event: activeEvent.name,
-      sequence: portion.sequence,
       label: portion.label,
+      sequence: portion.sequence,
       start: portion.startTime,
     });
-    setIsPaused(false);
   };
 
+  // ---- Live Triggers ----
   const triggerPortion = (portion: Portion) => {
     setActivePortionId(portion.id);
     sendCommand({
@@ -374,34 +750,72 @@ export default function BlccScreen() {
     sendCommand({ cmd: 'blackout' });
   };
 
-  const totalDuration = activeEvent.portions.reduce(
-    (sum, p) => sum + p.duration,
-    0,
-  );
-
-  const getTypeColor = (typeId: string) => {
-    return PORTION_TYPES.find((t) => t.id === typeId)?.color || Theme.colors.gray;
+  // ---- Manual Overrides (pause auto-advance, then trigger) ----
+  const manualTrigger = (portion: Portion) => {
+    pauseAutoAdvanceOnly();
+    setActiveManualSequence(null);
+    triggerPortion(portion);
   };
+
+  const manualLiveFallback = () => {
+    pauseAutoAdvanceOnly();
+    setActiveManualSequence(null);
+    triggerLiveFallback();
+  };
+
+  const manualBlackout = () => {
+    pauseAutoAdvanceOnly();
+    setActiveManualSequence(null);
+    blackout();
+  };
+
+  /**
+   * Forces a specific sequence pattern onto the panels, independent of
+   * whichever event/song is loaded or playing.
+   */
+  const triggerPattern = (seq: { id: string; label: string }) => {
+    pauseAutoAdvanceOnly();
+    setActivePortionId(null);
+    setActiveManualSequence(seq.id);
+    sendCommand({
+      cmd: 'trigger_portion',
+      event: activeEvent.name,
+      label: seq.label,
+      type: 'STATIC',
+      sequence: seq.id,
+      duration: 0,
+    });
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // Helpers for UI
+  // ──────────────────────────────────────────────────────────
+
+  const getTypeColor = (typeId: string) =>
+    PORTION_TYPES.find((t) => t.id === typeId)?.color || Theme.colors.gray;
 
   const getStatusColor = () => {
     switch (wsStatus) {
-      case 'connected':
-        return Theme.colors.success;
-      case 'connecting':
-        return Theme.colors.warning;
-      case 'error':
-        return Theme.colors.error;
-      default:
-        return Theme.colors.textSecondary;
+      case 'connected': return Theme.colors.success;
+      case 'connecting': return Theme.colors.warning;
+      case 'error': return Theme.colors.error;
+      default: return Theme.colors.textSecondary;
     }
   };
+
+  // ──────────────────────────────────────────────────────────
+  // RENDER
+  // ──────────────────────────────────────────────────────────
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <StatusBar style="dark" />
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          view === 'live' && (autoPlay || pausedElapsed > 0) && { paddingBottom: 100 },
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         {/* Header Section */}
@@ -417,10 +831,7 @@ export default function BlccScreen() {
           <View style={styles.statusRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View
-                style={[
-                  styles.statusIndicator,
-                  { backgroundColor: getStatusColor() },
-                ]}
+                style={[styles.statusIndicator, { backgroundColor: getStatusColor() }]}
               />
               <View>
                 <Text style={styles.cardTitle}>Python Server</Text>
@@ -429,7 +840,6 @@ export default function BlccScreen() {
                 </Text>
               </View>
             </View>
-
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               {wsStatus !== 'connected' && (
                 <TouchableOpacity
@@ -455,44 +865,22 @@ export default function BlccScreen() {
           </View>
         </View>
 
-        {/* View Mode Toggle (Authoring vs Live) */}
+        {/* View Mode Toggle (3 tabs: Live / Authoring / Patterns) */}
         <View style={styles.tabToggleContainer}>
-          <TouchableOpacity
-            style={[
-              styles.tabToggleButton,
-              view === 'live' && styles.tabToggleButtonActive,
-            ]}
-            onPress={() => setView('live')}
-          >
-            <Text
-              style={[
-                styles.tabToggleText,
-                view === 'live' && styles.tabToggleTextActive,
-              ]}
+          {(['live', 'author', 'patterns'] as const).map((v) => (
+            <TouchableOpacity
+              key={v}
+              style={[styles.tabToggleButton, view === v && styles.tabToggleButtonActive]}
+              onPress={() => setView(v)}
             >
-              Live Showtime
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.tabToggleButton,
-              view === 'author' && styles.tabToggleButtonActive,
-            ]}
-            onPress={() => setView('author')}
-          >
-            <Text
-              style={[
-                styles.tabToggleText,
-                view === 'author' && styles.tabToggleTextActive,
-              ]}
-            >
-              Authoring Cues
-            </Text>
-          </TouchableOpacity>
+              <Text style={[styles.tabToggleText, view === v && styles.tabToggleTextActive]}>
+                {v === 'author' ? 'Authoring' : v === 'live' ? 'Live Showtime' : 'Pattern Library'}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
 
-        {/* Event Tabs Card */}
+        {/* Event Tabs */}
         <View style={styles.eventTabsContainer}>
           <ScrollView
             horizontal
@@ -504,20 +892,15 @@ export default function BlccScreen() {
               return (
                 <TouchableOpacity
                   key={ev.id}
-                  style={[
-                    styles.eventPill,
-                    isSelected && styles.eventPillActive,
-                  ]}
+                  style={[styles.eventPill, isSelected && styles.eventPillActive]}
                   onPress={() => {
                     setActiveEventId(ev.id);
                     setActivePortionId(null);
                   }}
                 >
                   <Text
-                    style={[
-                      styles.eventPillText,
-                      isSelected && styles.eventPillTextActive,
-                    ]}
+                    style={[styles.eventPillText, isSelected && styles.eventPillTextActive]}
+                    numberOfLines={1}
                   >
                     {ev.name}
                   </Text>
@@ -534,42 +917,138 @@ export default function BlccScreen() {
         {/* ======================= LIVE SHOWTIME VIEW ======================= */}
         {view === 'live' && (
           <View style={styles.sectionContainer}>
-            {/* Action Bar Card */}
+            {/* Track Loading Status */}
             <View style={styles.card}>
-              <View style={styles.cardHeaderRow}>
-                <View>
-                  <Text style={styles.cardSectionTitle}>{activeEvent.name}</Text>
-                  <Text style={styles.cardSubtitle}>
-                    Total Show Duration: {mmss(totalDuration)}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <Text style={styles.inputLabel}>
+                  {activeEvent.tracks ? 'SONGS IN THIS EVENT — TAP ONE TO PLAY' : 'AUDIO FILE FOR THIS EVENT'}
+                </Text>
+                {trackStatus === 'ready' && (
+                  <Text style={{ fontSize: 11, color: Theme.colors.success, fontWeight: '600' as any }}>
+                    Loaded: {mmss(trackInfo?.duration || 0)}
                   </Text>
+                )}
+                {trackStatus === 'loading' && (
+                  <Text style={{ fontSize: 11, color: Theme.colors.warning, fontWeight: '600' as any }}>
+                    Analyzing... (~15-30s)
+                  </Text>
+                )}
+                {trackStatus === 'error' && (
+                  <Text style={{ fontSize: 11, color: Theme.colors.error, fontWeight: '600' as any }}>
+                    Error: {trackInfo?.error}
+                  </Text>
+                )}
+              </View>
+
+              {activeEvent.tracks ? (
+                // Grouped event — show song buttons
+                <View style={{ gap: 6 }}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    {activeEvent.tracks.map((t) => (
+                      <TouchableOpacity
+                        key={t.id}
+                        onPress={() => selectTrack(t)}
+                        disabled={trackStatus === 'loading'}
+                        style={[
+                          styles.trackButton,
+                          t.id === activeEvent.activeTrackId && styles.trackButtonActive,
+                          trackStatus === 'loading' && { opacity: 0.5 },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.trackButtonText,
+                            t.id === activeEvent.activeTrackId && styles.trackButtonTextActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {t.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  {activeEvent.tracks.length === 0 && (
+                    <Text style={styles.emptyMessage}>
+                      No songs added yet — add some in the Authoring tab.
+                    </Text>
+                  )}
+                </View>
+              ) : (
+                // Plain event — show audio path input + load button
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <TextInput
+                    style={[styles.lightTextInput, { flex: 1, fontSize: 11 }]}
+                    value={activeEvent.audioPath || ''}
+                    onChangeText={(val) => updateEventAudioPath(activeEvent.id, val)}
+                    placeholder="e.g. C:\path\to\song.wav"
+                    placeholderTextColor={Theme.colors.textSecondary}
+                  />
+                  <TouchableOpacity
+                    style={[styles.loadTrackButton, trackStatus === 'loading' && { opacity: 0.5 }]}
+                    onPress={loadTrack}
+                    disabled={trackStatus === 'loading'}
+                  >
+                    <Text style={styles.loadTrackButtonText}>
+                      {trackStatus === 'loading' ? 'Loading...' : 'Load & Play'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+
+            {/* Showtime Header + Controls */}
+            <View style={styles.card}>
+              <View style={styles.showtimeHeaderRow}>
+                <View style={styles.showtimeTitleContainer}>
+                  <Text style={styles.cardSectionTitle} numberOfLines={2}>
+                    {activeEvent.name} — Showtime
+                  </Text>
+                  <Text style={styles.cardSubtitle}>
+                    Total Duration: {mmss(totalDuration)}
+                  </Text>
+                </View>
+                <View style={styles.elapsedBadge}>
+                  <Text style={styles.elapsedLabel}>ELAPSED</Text>
+                  <Text style={styles.elapsedClock}>{mmss(elapsed)}</Text>
                 </View>
               </View>
 
               <View style={styles.actionsGrid}>
-                {/* Start Show */}
-                <TouchableOpacity
-                  style={[styles.actionBtn, { backgroundColor: Theme.colors.success }]}
-                  onPress={startShow}
-                  activeOpacity={0.8}
-                >
-                  <FontAwesome name="play" size={14} color="#fff" />
-                  <Text style={styles.actionBtnText}>Start Show</Text>
-                </TouchableOpacity>
+                {/* Start / Resume Show */}
+                {!autoPlay ? (
+                  <TouchableOpacity
+                    style={[styles.actionBtn, { backgroundColor: Theme.colors.success }]}
+                    onPress={startShow}
+                    activeOpacity={0.8}
+                  >
+                    <FontAwesome name="play" size={14} color="#fff" />
+                    <Text style={styles.actionBtnText}>
+                      {pausedElapsed > 0 ? 'Resume Show' : 'Start Show'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.actionBtn, { backgroundColor: Theme.colors.warning }]}
+                    onPress={pauseShow}
+                    activeOpacity={0.8}
+                  >
+                    <FontAwesome name="pause" size={14} color="#fff" />
+                    <Text style={styles.actionBtnText}>Pause Show</Text>
+                  </TouchableOpacity>
+                )}
 
-                {/* Pause / Resume */}
+                {/* Reset */}
                 <TouchableOpacity
-                  style={[styles.actionBtn, { backgroundColor: Theme.colors.warning }]}
-                  onPress={togglePause}
+                  style={[styles.actionBtn, { backgroundColor: Theme.colors.gray }]}
+                  onPress={resetShow}
                   activeOpacity={0.8}
                 >
-                  <FontAwesome
-                    name={isPaused ? 'play' : 'pause'}
-                    size={14}
-                    color="#fff"
-                  />
-                  <Text style={styles.actionBtnText}>
-                    {isPaused ? 'Resume' : 'Pause'}
-                  </Text>
+                  <FontAwesome name="refresh" size={14} color="#fff" />
+                  <Text style={styles.actionBtnText}>Reset</Text>
                 </TouchableOpacity>
 
                 {/* Force Live-Reactive */}
@@ -583,7 +1062,7 @@ export default function BlccScreen() {
                           : Theme.colors.primary,
                     },
                   ]}
-                  onPress={triggerLiveFallback}
+                  onPress={manualLiveFallback}
                   activeOpacity={0.8}
                 >
                   <FontAwesome name="bolt" size={14} color="#fff" />
@@ -593,18 +1072,25 @@ export default function BlccScreen() {
                 {/* Blackout */}
                 <TouchableOpacity
                   style={[styles.actionBtn, { backgroundColor: Theme.colors.danger }]}
-                  onPress={blackout}
+                  onPress={manualBlackout}
                   activeOpacity={0.8}
                 >
                   <FontAwesome name="power-off" size={14} color="#fff" />
                   <Text style={styles.actionBtnText}>Blackout</Text>
                 </TouchableOpacity>
               </View>
+
+              {/* Auto-advance status hint */}
+              <Text style={styles.autoAdvanceHint}>
+                {autoPlay
+                  ? 'Auto-advancing on schedule — tapping any control below pauses it.'
+                  : 'Auto-advance paused — tap a portion manually, or Start/Resume Show to follow the schedule.'}
+              </Text>
             </View>
 
             {/* Cue Cards Section */}
             <Text style={styles.subheading}>Show Cues (Tap to Trigger)</Text>
-            {activeEvent.portions.map((p) => {
+            {activePortions.map((p) => {
               const isActive = activePortionId === p.id;
               const typeColor = getTypeColor(p.type);
               return (
@@ -615,14 +1101,18 @@ export default function BlccScreen() {
                     { borderLeftColor: typeColor },
                     isActive && styles.cueCardActive,
                   ]}
-                  onPress={() => triggerPortion(p)}
+                  onPress={() => manualTrigger(p)}
                   activeOpacity={0.7}
                 >
                   <View style={styles.cueLeft}>
                     <View
                       style={[
                         styles.cueIconCircle,
-                        { backgroundColor: isActive ? Theme.colors.primary : Theme.colors.surfaceSecondary },
+                        {
+                          backgroundColor: isActive
+                            ? Theme.colors.primary
+                            : Theme.colors.surfaceSecondary,
+                        },
                       ]}
                     >
                       <FontAwesome
@@ -634,8 +1124,8 @@ export default function BlccScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.cueTitle}>{p.label}</Text>
                       <Text style={styles.cueSubtitle}>
-                        {mmss(p.startTime)} - {mmss(p.startTime + p.duration)} ({p.duration}s) â€¢{' '}
-                        {PORTION_TYPES.find((t) => t.id === p.type)?.label} â€¢{' '}
+                        {mmss(p.startTime)} - {mmss(p.startTime + p.duration)} ({p.duration}s) •{' '}
+                        {PORTION_TYPES.find((t) => t.id === p.type)?.label} •{' '}
                         {SEQUENCES.find((s) => s.id === p.sequence)?.label}
                       </Text>
                     </View>
@@ -660,7 +1150,7 @@ export default function BlccScreen() {
               );
             })}
 
-            {activeEvent.portions.length === 0 && (
+            {activePortions.length === 0 && (
               <View style={styles.card}>
                 <Text style={styles.emptyMessage}>
                   No cue portions yet. Switch to the Authoring tab to add cues!
@@ -700,17 +1190,90 @@ export default function BlccScreen() {
               </View>
             </View>
 
+            {/* Songs-in-Event section (for grouped events) */}
+            {activeEvent.tracks && (
+              <View style={styles.card}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.cardTitle}>Songs in this event</Text>
+                  <TouchableOpacity style={styles.addTrackButton} onPress={addTrack}>
+                    <FontAwesome name="plus" size={12} color={Theme.colors.white} />
+                    <Text style={styles.addTrackButtonText}>Add song</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {activeEvent.tracks.map((t) => {
+                  const isEditing = t.id === activeEvent.activeTrackId;
+                  return (
+                    <View
+                      key={t.id}
+                      style={[
+                        styles.trackRow,
+                        { borderLeftColor: isEditing ? Theme.colors.neonRose : Theme.colors.border },
+                      ]}
+                    >
+                      <View style={{ flex: 1, gap: 6 }}>
+                        <TextInput
+                          style={[styles.lightTextInput, { fontSize: 13, fontWeight: '600' as any }]}
+                          value={t.name}
+                          onChangeText={(val) => renameTrack(t.id, val)}
+                          placeholder="Song name"
+                          placeholderTextColor={Theme.colors.textSecondary}
+                        />
+                        <TextInput
+                          style={[styles.lightTextInput, { fontSize: 10 }]}
+                          value={t.audioPath}
+                          onChangeText={(val) => updateTrackPath(t.id, val)}
+                          placeholder="C:\path\to\song.wav"
+                          placeholderTextColor={Theme.colors.textSecondary}
+                        />
+                      </View>
+                      <View style={{ gap: 4, alignItems: 'flex-end' }}>
+                        <TouchableOpacity
+                          style={[
+                            styles.editSeqButton,
+                            isEditing && styles.editSeqButtonActive,
+                          ]}
+                          onPress={() => setActiveTrackForEditing(t.id)}
+                        >
+                          <Text
+                            style={[
+                              styles.editSeqButtonText,
+                              isEditing && styles.editSeqButtonTextActive,
+                            ]}
+                          >
+                            {isEditing ? 'Editing ✓' : 'Edit sequence'}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.deletePortionButton}
+                          onPress={() => deleteTrack(t.id)}
+                        >
+                          <FontAwesome name="trash" size={12} color={Theme.colors.danger} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
+
+                {activeEvent.tracks.length === 0 && (
+                  <Text style={[styles.emptyMessage, { paddingVertical: 8 }]}>
+                    No songs yet — click "Add song" and paste in an audio path.
+                  </Text>
+                )}
+                <Text style={[styles.autoAdvanceHint, { marginTop: 8 }]}>
+                  Click "Edit sequence" on a song to author its timeline below — each song's timeline
+                  is independent. To load & play a song for real, use the Live / Showtime tab.
+                </Text>
+              </View>
+            )}
+
             {/* Portions Editor List */}
-            {activeEvent.portions.map((p, idx) => {
+            {activePortions.map((p, idx) => {
               const typeColor = getTypeColor(p.type);
               return (
                 <View
                   key={p.id}
-                  style={[
-                    styles.card,
-                    styles.portionCard,
-                    { borderLeftColor: typeColor },
-                  ]}
+                  style={[styles.card, styles.portionCard, { borderLeftColor: typeColor }]}
                 >
                   {/* Top Label & Actions */}
                   <View style={styles.portionHeaderRow}>
@@ -725,51 +1288,53 @@ export default function BlccScreen() {
                       />
                     </View>
 
-                    {/* Move up / down & delete */}
+                    {/* Move up/down, preview, pause, resume & delete */}
                     <View style={styles.portionOrderActions}>
                       <TouchableOpacity
-                        style={[
-                          styles.orderActionButton,
-                          idx === 0 && styles.buttonDisabled,
-                        ]}
+                        style={[styles.previewActionButton, { backgroundColor: '#065F46' }]}
+                        onPress={() => previewPortion(p)}
+                      >
+                        <FontAwesome name="play" size={10} color="#fff" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.previewActionButton, { backgroundColor: '#92400E' }]}
+                        onPress={() => sendCommand({ cmd: 'pause_event' })}
+                      >
+                        <FontAwesome name="pause" size={10} color="#fff" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.previewActionButton, { backgroundColor: '#1E40AF' }]}
+                        onPress={() => sendCommand({ cmd: 'resume_event' })}
+                      >
+                        <FontAwesome name="step-forward" size={10} color="#fff" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.orderActionButton, idx === 0 && styles.buttonDisabled]}
                         onPress={() => movePortion(p.id, -1)}
                         disabled={idx === 0}
                       >
-                        <FontAwesome
-                          name="arrow-up"
-                          size={12}
-                          color={Theme.colors.text}
-                        />
+                        <FontAwesome name="arrow-up" size={12} color={Theme.colors.text} />
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={[
                           styles.orderActionButton,
-                          idx === activeEvent.portions.length - 1 &&
-                            styles.buttonDisabled,
+                          idx === activePortions.length - 1 && styles.buttonDisabled,
                         ]}
                         onPress={() => movePortion(p.id, 1)}
-                        disabled={idx === activeEvent.portions.length - 1}
+                        disabled={idx === activePortions.length - 1}
                       >
-                        <FontAwesome
-                          name="arrow-down"
-                          size={12}
-                          color={Theme.colors.text}
-                        />
+                        <FontAwesome name="arrow-down" size={12} color={Theme.colors.text} />
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.deletePortionButton}
                         onPress={() => deletePortion(p.id)}
                       >
-                        <FontAwesome
-                          name="trash"
-                          size={12}
-                          color={Theme.colors.danger}
-                        />
+                        <FontAwesome name="trash" size={12} color={Theme.colors.danger} />
                       </TouchableOpacity>
                     </View>
                   </View>
 
-                  {/* Timing row with validations */}
+                  {/* Timing row */}
                   <View style={styles.twoColumnRow}>
                     <View style={{ flex: 1 }}>
                       <View style={styles.labelWithHint}>
@@ -792,7 +1357,7 @@ export default function BlccScreen() {
                     <View style={{ flex: 1 }}>
                       <View style={styles.labelWithHint}>
                         <Text style={styles.inputLabel}>Duration</Text>
-                        <Text style={styles.hintText}>Seconds (â‰¥ 1s)</Text>
+                        <Text style={styles.hintText}>Seconds (≥ 1s)</Text>
                       </View>
                       <TextInput
                         style={styles.lightTextInput}
@@ -807,28 +1372,20 @@ export default function BlccScreen() {
                     </View>
                   </View>
 
-                  {/* Dropdowns row */}
+                  {/* Type & Sequence dropdowns */}
                   <View style={styles.twoColumnRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.inputLabel}>Reactivity Type</Text>
                       <TouchableOpacity
                         style={styles.dropdownSelector}
                         onPress={() =>
-                          setPickerModal({
-                            visible: true,
-                            portionId: p.id,
-                            kind: 'type',
-                          })
+                          setPickerModal({ visible: true, portionId: p.id, kind: 'type' })
                         }
                       >
                         <Text style={styles.dropdownSelectorText} numberOfLines={1}>
                           {PORTION_TYPES.find((t) => t.id === p.type)?.label}
                         </Text>
-                        <FontAwesome
-                          name="chevron-down"
-                          size={12}
-                          color={Theme.colors.textSecondary}
-                        />
+                        <FontAwesome name="chevron-down" size={12} color={Theme.colors.textSecondary} />
                       </TouchableOpacity>
                     </View>
 
@@ -837,28 +1394,20 @@ export default function BlccScreen() {
                       <TouchableOpacity
                         style={styles.dropdownSelector}
                         onPress={() =>
-                          setPickerModal({
-                            visible: true,
-                            portionId: p.id,
-                            kind: 'sequence',
-                          })
+                          setPickerModal({ visible: true, portionId: p.id, kind: 'sequence' })
                         }
                       >
                         <Text style={styles.dropdownSelectorText} numberOfLines={1}>
                           {SEQUENCES.find((s) => s.id === p.sequence)?.label}
                         </Text>
-                        <FontAwesome
-                          name="chevron-down"
-                          size={12}
-                          color={Theme.colors.textSecondary}
-                        />
+                        <FontAwesome name="chevron-down" size={12} color={Theme.colors.textSecondary} />
                       </TouchableOpacity>
                     </View>
                   </View>
 
-                  {/* Type description helper text */}
+                  {/* Type description */}
                   <Text style={styles.typeDescriptionText}>
-                    ðŸ’¡ {PORTION_TYPES.find((t) => t.id === p.type)?.desc}
+                    💡 {PORTION_TYPES.find((t) => t.id === p.type)?.desc}
                   </Text>
                 </View>
               );
@@ -872,18 +1421,77 @@ export default function BlccScreen() {
           </View>
         )}
 
-        {/* Footer info */}
+        {/* ======================= PATTERN LIBRARY VIEW ======================= */}
+        {view === 'patterns' && (
+          <View style={styles.sectionContainer}>
+            <View style={styles.card}>
+              <Text style={styles.cardSectionTitle}>Pattern Library</Text>
+              <Text style={styles.autoAdvanceHint}>
+                Tap any pattern to force it onto the real panels right now, regardless of which
+                event/song is loaded or what the Live schedule is doing. Tapping here pauses
+                auto-advance, same as any other manual override.
+              </Text>
+            </View>
+
+            <View style={styles.patternsGrid}>
+              {SEQUENCES.map((s) => {
+                const isActive = activeManualSequence === s.id;
+                return (
+                  <TouchableOpacity
+                    key={s.id}
+                    style={[styles.patternCard, isActive && styles.patternCardActive]}
+                    onPress={() => triggerPattern(s)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <View
+                        style={[
+                          styles.cueIconCircle,
+                          {
+                            backgroundColor: isActive
+                              ? Theme.colors.primary
+                              : Theme.colors.surfaceSecondary,
+                            width: 28,
+                            height: 28,
+                            borderRadius: 14,
+                          },
+                        ]}
+                      >
+                        <FontAwesome
+                          name="play"
+                          size={10}
+                          color={isActive ? '#fff' : Theme.colors.primary}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.patternLabel}>{s.label}</Text>
+                        {isActive && (
+                          <Text style={styles.patternActiveText}>ACTIVE</Text>
+                        )}
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* Footer */}
         <View style={styles.footerContainer}>
           <Text style={styles.footerText}>
             Server Target: {blccWs.getUrl()}
           </Text>
           <Text style={styles.footerSubText}>
-            Commands: trigger_portion, start_event, force_live_reactive, blackout
+            Commands: trigger_portion, start_event, force_live_reactive, blackout, load_track
+          </Text>
+          <Text style={styles.footerSubText}>
+            Event/portion data is saved locally on this device.
           </Text>
         </View>
       </ScrollView>
 
-      {/* Light Picker Modal */}
+      {/* Picker Modal */}
       <Modal
         visible={pickerModal.visible}
         transparent
@@ -917,18 +1525,11 @@ export default function BlccScreen() {
                       style={styles.modalOptionRow}
                       onPress={() => {
                         updatePortion(pickerModal.portionId, 'type', t.id);
-                        setPickerModal({
-                          visible: false,
-                          portionId: '',
-                          kind: 'type',
-                        });
+                        setPickerModal({ visible: false, portionId: '', kind: 'type' });
                       }}
                     >
                       <View
-                        style={[
-                          styles.modalTypeIndicator,
-                          { backgroundColor: t.color },
-                        ]}
+                        style={[styles.modalTypeIndicator, { backgroundColor: t.color }]}
                       />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.modalOptionTitle}>{t.label}</Text>
@@ -942,11 +1543,7 @@ export default function BlccScreen() {
                       style={styles.modalOptionRow}
                       onPress={() => {
                         updatePortion(pickerModal.portionId, 'sequence', s.id);
-                        setPickerModal({
-                          visible: false,
-                          portionId: '',
-                          kind: 'sequence',
-                        });
+                        setPickerModal({ visible: false, portionId: '', kind: 'sequence' });
                       }}
                     >
                       <Text style={styles.modalOptionTitle}>{s.label}</Text>
@@ -956,9 +1553,50 @@ export default function BlccScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Floating Live Showtime HUD when running / paused */}
+      {view === 'live' && (autoPlay || pausedElapsed > 0) && (
+        <View style={styles.floatingHUD}>
+          <View style={styles.floatingHUDContent}>
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={[
+                    styles.pulseDot,
+                    autoPlay ? styles.pulseDotActive : styles.pulseDotPaused,
+                  ]}
+                />
+                <Text style={styles.floatingHUDTitle} numberOfLines={1}>
+                  {activePortions.find((p) => p.id === activePortionId)?.label || activeEvent.name}
+                </Text>
+              </View>
+              <Text style={styles.floatingHUDSubtitle}>
+                {autoPlay ? 'Live Show Running' : 'Live Show Paused'}
+              </Text>
+            </View>
+            <View style={styles.floatingHUDTimerBadge}>
+              <Text style={styles.floatingHUDTimerText}>{mmss(elapsed)}</Text>
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.floatingHUDBtn,
+                { backgroundColor: autoPlay ? Theme.colors.warning : Theme.colors.success },
+              ]}
+              onPress={autoPlay ? pauseShow : startShow}
+              activeOpacity={0.8}
+            >
+              <FontAwesome name={autoPlay ? 'pause' : 'play'} size={14} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
+
+// ──────────────────────────────────────────────────────────────
+// Styles
+// ──────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   container: {
@@ -993,7 +1631,7 @@ const styles = StyleSheet.create({
     marginBottom: Theme.spacing.sm,
   },
 
-  // Standard Card Style (Consistent with App)
+  // Standard Card
   card: {
     backgroundColor: Theme.colors.white,
     borderRadius: Theme.borderRadius.lg,
@@ -1021,9 +1659,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Theme.spacing.md,
+    gap: Theme.spacing.sm,
+  },
+  showtimeHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Theme.spacing.md,
+    gap: 12,
+  },
+  showtimeTitleContainer: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8,
   },
 
-  // Status Row in Card
+  // Status Row
   statusRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1056,7 +1707,7 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.surfaceSecondary,
   },
 
-  // View Mode Segmented Control (Light UI)
+  // View Mode 3-Way Toggle
   tabToggleContainer: {
     flexDirection: 'row',
     backgroundColor: Theme.colors.surfaceSecondary,
@@ -1077,14 +1728,14 @@ const styles = StyleSheet.create({
   },
   tabToggleText: {
     color: Theme.colors.textSecondary,
-    fontSize: Theme.fonts.size.sm,
+    fontSize: Theme.fonts.size.xs,
     fontWeight: Theme.fonts.weight.semibold,
   },
   tabToggleTextActive: {
     color: Theme.colors.primary,
   },
 
-  // Event Pills Navigation
+  // Event Pills
   eventTabsContainer: {
     marginBottom: Theme.spacing.md,
   },
@@ -1144,6 +1795,104 @@ const styles = StyleSheet.create({
     marginBottom: Theme.spacing.xs,
   },
 
+  // Elapsed Clock
+  elapsedBadge: {
+    backgroundColor: '#fff1f2',
+    borderRadius: Theme.borderRadius.md,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    alignItems: 'flex-end',
+    borderWidth: 1,
+    borderColor: Theme.colors.neonRose + '40',
+    flexShrink: 0,
+  },
+  elapsedLabel: {
+    fontSize: 9,
+    fontWeight: Theme.fonts.weight.bold,
+    color: Theme.colors.neonRose,
+    letterSpacing: 0.5,
+    marginBottom: 1,
+  },
+  elapsedClock: {
+    fontSize: 22,
+    fontWeight: Theme.fonts.weight.bold,
+    color: Theme.colors.neonRose,
+    fontVariant: ['tabular-nums'],
+  },
+
+  // Floating HUD when showtime is running
+  floatingHUD: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    right: 12,
+    backgroundColor: '#0f172a',
+    borderRadius: Theme.borderRadius.lg,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    ...Theme.shadows.lg,
+    elevation: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  floatingHUDContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pulseDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  pulseDotActive: {
+    backgroundColor: '#22c55e',
+  },
+  pulseDotPaused: {
+    backgroundColor: '#eab308',
+  },
+  floatingHUDTitle: {
+    fontSize: 13,
+    fontWeight: Theme.fonts.weight.bold,
+    color: '#ffffff',
+    flexShrink: 1,
+  },
+  floatingHUDSubtitle: {
+    fontSize: 10,
+    color: '#94a3b8',
+    marginTop: 1,
+  },
+  floatingHUDTimerBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: Theme.borderRadius.sm,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 63, 94, 0.3)',
+  },
+  floatingHUDTimerText: {
+    fontSize: 18,
+    fontWeight: Theme.fonts.weight.bold,
+    color: '#f43f5e',
+    fontVariant: ['tabular-nums'],
+  },
+  floatingHUDBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  // Auto-advance hint
+  autoAdvanceHint: {
+    fontSize: 11,
+    color: Theme.colors.textSecondary,
+    marginTop: 8,
+    lineHeight: 16,
+  },
+
   // Showtime Live Actions Grid
   actionsGrid: {
     flexDirection: 'row',
@@ -1167,7 +1916,42 @@ const styles = StyleSheet.create({
     fontWeight: Theme.fonts.weight.bold,
   },
 
-  // Cue Cards (Light Theme)
+  // Track Buttons (Live view — grouped events)
+  trackButton: {
+    backgroundColor: Theme.colors.surfaceSecondary,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Theme.borderRadius.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  trackButtonActive: {
+    backgroundColor: Theme.colors.neonRose,
+    borderColor: Theme.colors.neonRose,
+  },
+  trackButtonText: {
+    fontSize: Theme.fonts.size.xs,
+    fontWeight: Theme.fonts.weight.semibold,
+    color: Theme.colors.text,
+  },
+  trackButtonTextActive: {
+    color: Theme.colors.white,
+  },
+
+  // Load Track Button
+  loadTrackButton: {
+    backgroundColor: Theme.colors.info,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Theme.borderRadius.md,
+  },
+  loadTrackButtonText: {
+    color: Theme.colors.white,
+    fontSize: Theme.fonts.size.xs,
+    fontWeight: Theme.fonts.weight.bold,
+  },
+
+  // Cue Cards (Live)
   cueCard: {
     backgroundColor: Theme.colors.white,
     borderRadius: Theme.borderRadius.md,
@@ -1181,7 +1965,7 @@ const styles = StyleSheet.create({
     ...Theme.shadows.sm,
   },
   cueCardActive: {
-    backgroundColor: '#EEF2FF', // Soft indigo highlight
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
     borderColor: Theme.colors.primary,
   },
@@ -1238,7 +2022,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
 
-  // Authoring View Inputs
+  // Authoring View
   eventRenameRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1269,6 +2053,52 @@ const styles = StyleSheet.create({
     fontWeight: Theme.fonts.weight.bold,
   },
 
+  // Track Management (Authoring - grouped events)
+  addTrackButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Theme.colors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Theme.borderRadius.md,
+  },
+  addTrackButtonText: {
+    color: Theme.colors.white,
+    fontSize: Theme.fonts.size.xs,
+    fontWeight: Theme.fonts.weight.bold,
+  },
+  trackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderLeftWidth: 4,
+    borderRadius: Theme.borderRadius.md,
+    backgroundColor: Theme.colors.surfaceSecondary,
+    marginBottom: 8,
+  },
+  editSeqButton: {
+    backgroundColor: Theme.colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Theme.borderRadius.sm,
+  },
+  editSeqButtonActive: {
+    backgroundColor: Theme.colors.neonRose,
+    borderColor: Theme.colors.neonRose,
+  },
+  editSeqButtonText: {
+    fontSize: 10,
+    fontWeight: Theme.fonts.weight.bold,
+    color: Theme.colors.text,
+  },
+  editSeqButtonTextActive: {
+    color: Theme.colors.white,
+  },
+
   // Portion Cards (Authoring)
   portionCard: {
     borderLeftWidth: 4,
@@ -1282,6 +2112,15 @@ const styles = StyleSheet.create({
   portionOrderActions: {
     flexDirection: 'row',
     gap: 4,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+  },
+  previewActionButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   orderActionButton: {
     backgroundColor: Theme.colors.surfaceSecondary,
@@ -1372,6 +2211,36 @@ const styles = StyleSheet.create({
     fontWeight: Theme.fonts.weight.bold,
   },
 
+  // Pattern Library
+  patternsGrid: {
+    gap: 8,
+  },
+  patternCard: {
+    backgroundColor: Theme.colors.white,
+    borderRadius: Theme.borderRadius.md,
+    padding: Theme.spacing.md,
+    borderLeftWidth: 4,
+    borderLeftColor: Theme.colors.primary,
+    ...Theme.shadows.sm,
+  },
+  patternCardActive: {
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1,
+    borderColor: Theme.colors.primary,
+  },
+  patternLabel: {
+    fontSize: Theme.fonts.size.sm,
+    fontWeight: Theme.fonts.weight.semibold,
+    color: Theme.colors.text,
+  },
+  patternActiveText: {
+    fontSize: 9,
+    fontWeight: Theme.fonts.weight.bold,
+    color: Theme.colors.primary,
+    letterSpacing: 0.5,
+    marginTop: 2,
+  },
+
   // Empty state
   emptyMessage: {
     color: Theme.colors.textSecondary,
@@ -1396,7 +2265,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // Modal (Light UI)
+  // Modal
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
