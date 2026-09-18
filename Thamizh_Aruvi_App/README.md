@@ -12,8 +12,21 @@ The app provides real-time monitoring and control over stage lighting, the 9-lam
 - **9-Lamp Pyramid (`/lamps`)**: Individual lamp switching (Lamps 1–9), master All ON / All OFF controls.
 - **Photo Booth (`/photobooth`)**: Power toggles, brightness sliders, and dynamic lighting patterns (Solid, Breathing, Wave, Pulse, etc.).
 - **Backstage Control (`/backstage`)**: Multi-sequence stage commands, lighting effects, brightness, and execution speed.
-- **Motor Control (`/motor`)**: Directional launch motor control (`UP / FORWARD`, `DOWN / REVERSE`, `STOP`), variable speed slider, and hardware emergency stop.
+- **Motor Control (`/motor`)**: Directional launch motor control (`OPEN`, `STOP`), status monitoring, and safety timeout.
 - **Settings (`/settings`)**: Live MQTT connection status monitoring, custom broker URL configuration, and client device naming.
+
+---
+
+## 📱 Building Android APK
+
+Whenever you make updates and want to generate a new standalone installable `.apk` for Android phones:
+
+```powershell
+cd Thamizh_Aruvi_App
+eas build -p android --profile preview
+```
+
+See [APK_BUILD_GUIDE.md](./APK_BUILD_GUIDE.md) for full step-by-step instructions, version bumping, and troubleshooting tips.
 
 ---
 

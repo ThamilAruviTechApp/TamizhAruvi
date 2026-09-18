@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "Thamizh_Aruvi_App",
-    "slug": "Thamizh_Aruvi_App",
+    "slug": "thamizharuviapp",
+    "owner": "sukithans-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -18,7 +19,12 @@
         "monochromeImage": "./assets/images/icon.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.vithu30.Thamizh_Aruvi_App"
+      "package": "com.vithu30.Thamizh_Aruvi_App",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE"
+      ]
     },
     "web": {
       "output": "static",
@@ -37,7 +43,8 @@
             "backgroundColor": "#000000"
           }
         }
-      ]
+      ],
+      "./plugins/withCleartextTraffic"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -46,7 +53,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "e41f5fa3-6eba-4fa6-9a5f-49a5d4e3d5a1"
+        "projectId": "1deb909f-36bb-46fa-bee9-62a5a7551295"
       }
     }
   }

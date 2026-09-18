@@ -15,6 +15,16 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyDcj_b69bBethmdzu7koIT30FZ4W2OmmLg",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "tamizharuvi-2026.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_DATABASE_URL": "https://tamizharuvi-2026-default-rtdb.asia-southeast1.firebasedatabase.app",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "tamizharuvi-2026",
+        "EXPO_PUBLIC_FIREBASE_STROAGE_BUCKET": "tamizharuvi-2026.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_SENDER_ID": "378897201099",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:378897201099:web:9aa5d833abc51535a1684e",
+        "EXPO_PUBLIC_FIREBASE_MEASUEREMENT_ID": "G-S7E97PLLX9"
       }
     },
     "production": {

@@ -1,4 +1,5 @@
 import { useConnection } from '@/src/context/ConnectionContext';
+import { publish } from '@/src/services/api';
 import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
 import { Theme } from '@/src/utils/theme';
@@ -77,7 +78,16 @@ export default function KingControlScreen() {
     setLoading(true);
     try {
       await FirebaseService.kingcontrol.setAllLightsState('ON');
+      // Publish master ALL ON and individual light topics
+      await Promise.all([
+        publish('tamizhAruvi/kingcontrol/all', 'ON'),
+        ...Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
+          publish(`tamizhAruvi/kingcontrol/light${i + 1}/power`, 'ON'),
+        ),
+      ]);
       setState({ lights: Array(TOTAL_LIGHTS).fill(true) });
+    } catch (error) {
+      console.error('Failed to trigger All ON for King Control:', error);
     } finally {
       setLoading(false);
     }
@@ -88,7 +98,16 @@ export default function KingControlScreen() {
     setLoading(true);
     try {
       await FirebaseService.kingcontrol.setAllLightsState('OFF');
+      // Publish master ALL OFF and individual light topics
+      await Promise.all([
+        publish('tamizhAruvi/kingcontrol/all', 'OFF'),
+        ...Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
+          publish(`tamizhAruvi/kingcontrol/light${i + 1}/power`, 'OFF'),
+        ),
+      ]);
       setState({ lights: Array(TOTAL_LIGHTS).fill(false) });
+    } catch (error) {
+      console.error('Failed to trigger All OFF for King Control:', error);
     } finally {
       setLoading(false);
     }
@@ -97,16 +116,21 @@ export default function KingControlScreen() {
   const handleToggleLight = async (index: number) => {
     if (!isUIEnabled(isConnected)) return;
     const newValue = !state.lights[index];
+    const statusText = newValue ? 'ON' : 'OFF';
     // Optimistic update
     setState((prev) => {
       const lights = [...prev.lights];
       lights[index] = newValue;
       return { ...prev, lights };
     });
-    await FirebaseService.kingcontrol.setLightState(
-      index + 1,
-      newValue ? 'ON' : 'OFF',
-    );
+    try {
+      await Promise.all([
+        FirebaseService.kingcontrol.setLightState(index + 1, statusText),
+        publish(`tamizhAruvi/kingcontrol/light${index + 1}/power`, statusText),
+      ]);
+    } catch (error) {
+      console.error(`Failed to toggle King Control Light ${index + 1}:`, error);
+    }
   };
 
   const allOn = state.lights.every(Boolean);

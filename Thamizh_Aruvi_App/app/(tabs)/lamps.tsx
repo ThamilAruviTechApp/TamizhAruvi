@@ -1,5 +1,7 @@
+import { BrightnessSlider } from '@/src/components/BrightnessSlider';
 import { LampButton } from '@/src/components/LampButton';
 import { useConnection } from '@/src/context/ConnectionContext';
+import { useDebounce } from '@/src/hooks/useDebounce';
 import { publish } from '@/src/services/api';
 import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
@@ -27,6 +29,9 @@ export default function OilLampsScreen() {
     }))
   );
 
+  const [brightness, setBrightness] = useState<number>(40);
+  const debouncedBrightness = useDebounce(brightness, 250);
+
   const isFirstLoad = useRef(true);
 
   // Subscribe to Firebase state changes
@@ -49,10 +54,57 @@ export default function OilLampsScreen() {
       unsubscribeFunctions.push(unsubscribe);
     }
 
+    // Subscribe to Brightness
+    const unsubscribeBrightness = FirebaseService.subscribeToDeviceState(
+      'tamizhAruvi/lamps/brightness',
+      (value) => {
+        if (value !== null) {
+          const parsed = parseInt(value, 10);
+          if (!isNaN(parsed)) {
+            setBrightness(Math.max(0, Math.min(100, parsed)));
+          }
+        }
+      }
+    );
+    unsubscribeFunctions.push(unsubscribeBrightness);
+
+    // Initial fetch of brightness
+    FirebaseService.getDeviceState('tamizhAruvi/lamps/brightness').then((val) => {
+      if (val) {
+        const parsed = parseInt(val, 10);
+        if (!isNaN(parsed)) {
+          setBrightness(Math.max(0, Math.min(100, parsed)));
+        }
+      }
+    });
+
     isFirstLoad.current = false;
 
     return () => unsubscribeFunctions.forEach((unsub) => unsub());
   }, []);
+
+  // Publish brightness changes when debounced value updates
+  useEffect(() => {
+    if (!isUIEnabled(isConnected)) return;
+    const updateBrightness = async () => {
+      try {
+        const strVal = debouncedBrightness.toString();
+        await Promise.all([
+          FirebaseService.setDeviceState('tamizhAruvi/lamps/brightness', strVal),
+          publish('kirus-108lights/lamps/brightness', strVal),
+          publish('tamizhAruvi/lamps/brightness', strVal),
+        ]);
+      } catch (err) {
+        console.error('Failed to update lamp brightness:', err);
+      }
+    };
+    updateBrightness();
+  }, [debouncedBrightness, isConnected]);
+
+  const handleBrightnessChange = (val: number) => {
+    if (!isUIEnabled(isConnected)) return;
+    setBrightness(val);
+  };
 
   // Toggle a single lamp
   const handleLampToggle = async (id: number) => {
@@ -257,6 +309,16 @@ export default function OilLampsScreen() {
           </View>
         </View>
 
+        {/* Lamp Power / Brightness Slider */}
+        <View style={styles.sliderCard}>
+          <BrightnessSlider
+            value={brightness}
+            onValueChange={handleBrightnessChange}
+            disabled={!isUIEnabled(isConnected)}
+            label="Lamp Power / Intensity"
+          />
+        </View>
+
         {/* Status Card */}
         <View style={styles.statusCard}>
           <Text style={styles.statusTitle}>Lamp Array Telemetry</Text>
@@ -395,7 +457,7 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
     width: '100%',
-    marginTop: 8,
+    marginTop: 4,
   },
   statusTitle: {
     fontSize: 14,
@@ -419,5 +481,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0f172a',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  sliderCard: {
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+    width: '100%',
+    marginTop: 16,
+    marginBottom: 12,
   },
 });
