@@ -1,16 +1,17 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, useColorScheme as useNativeColorScheme } from 'react-native';
 import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { useColorScheme as useNativeColorScheme } from 'react-native';
+import { ConnectionProvider } from '@/src/context/ConnectionContext';
+import { Theme } from '@/src/utils/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 export {
@@ -25,9 +26,6 @@ export const unstable_settings = {
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
-
-import { ConnectionProvider } from '@/src/context/ConnectionContext';
-import { Theme } from '@/src/utils/theme';
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -58,8 +56,6 @@ export default function RootLayout() {
         <ConnectionProvider>
           <StatusBar 
             style={colorScheme === 'dark' ? 'light' : 'dark'} 
-            backgroundColor={colorScheme === 'dark' ? '#000000' : '#ffffff'}
-            translucent={Platform.OS === 'android'}
           />
           <RootLayoutNav colorScheme={colorScheme} />
         </ConnectionProvider>

@@ -1,4 +1,5 @@
 import { useConnection } from "@/src/context/ConnectionContext";
+import blccWs, { BlccWsStatus } from "@/src/services/blccWebSocket";
 import mqttProvider, { MQTTProvider } from "@/src/services/mqtt";
 import { DEFAULT_SETTINGS, SettingsService } from "@/src/services/settings";
 import { Theme } from "@/src/utils/theme";
@@ -28,6 +29,12 @@ export default function SettingsScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
+  // BLCC Python server states
+  const [pythonWsUrl, setPythonWsUrl] = useState(DEFAULT_SETTINGS.pythonWsUrl);
+  const [pyWsStatus, setPyWsStatus] = useState<BlccWsStatus>(blccWs.getStatus());
+  const [isPyLoading, setIsPyLoading] = useState(false);
+  const [pySaveMessage, setPySaveMessage] = useState<string | null>(null);
+
   // Load existing settings on mount
   useEffect(() => {
     async function load() {
@@ -35,11 +42,17 @@ export default function SettingsScreen() {
         const stored = await SettingsService.getSettings();
         setBrokerUrl(stored.brokerUrl);
         setDeviceName(stored.deviceName);
+        if (stored.pythonWsUrl) {
+          setPythonWsUrl(stored.pythonWsUrl);
+        }
       } catch (e) {
         console.error("Failed to load settings:", e);
       }
     }
     load();
+
+    const unsubscribe = blccWs.addStatusListener(setPyWsStatus);
+    return () => unsubscribe();
   }, []);
 
   const generatedClientId = MQTTProvider.formatClientId(deviceName);
@@ -108,6 +121,44 @@ export default function SettingsScreen() {
 
   const getConnectionStatusColor = () => {
     switch (connectionStatus) {
+      case "connected":
+        return Theme.colors.success;
+      case "connecting":
+        return Theme.colors.warning;
+      case "disconnected":
+        return Theme.colors.textSecondary;
+      case "error":
+      default:
+        return Theme.colors.error;
+    }
+  };
+
+  const handleSaveAndConnectPython = async () => {
+    if (!pythonWsUrl.trim()) {
+      Alert.alert("Validation Error", "Python WebSocket URL cannot be empty.");
+      return;
+    }
+
+    setIsPyLoading(true);
+    setPySaveMessage(null);
+    try {
+      await SettingsService.saveSettings({ pythonWsUrl: pythonWsUrl.trim() });
+      const result = await blccWs.connect(pythonWsUrl.trim());
+      setPySaveMessage(result.message);
+      setTimeout(() => setPySaveMessage(null), 4000);
+    } catch (error: any) {
+      Alert.alert("Error", error?.message || "Failed to connect to Python server.");
+    } finally {
+      setIsPyLoading(false);
+    }
+  };
+
+  const handleDisconnectPython = () => {
+    blccWs.disconnect();
+  };
+
+  const getPyConnectionStatusColor = () => {
+    switch (pyWsStatus) {
       case "connected":
         return Theme.colors.success;
       case "connecting":
@@ -258,6 +309,99 @@ export default function SettingsScreen() {
               disabled={isLoading}
             >
               <Text style={styles.outlineButtonText}>Restore All Defaults</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Divider */}
+          <View style={styles.sectionDivider} />
+
+          {/* BLCC Python Server Section */}
+          <View style={styles.header}>
+            <Text style={styles.headerTitle}>BLCC Python Server</Text>
+            <Text style={styles.headerSubtitle}>
+              Audio-reactive backdrop lighting cue controller WebSocket bridge
+            </Text>
+          </View>
+
+          {/* Python Server Connection Status Card */}
+          <View style={styles.card}>
+            <View style={styles.statusRow}>
+              <View>
+                <Text style={styles.cardLabel}>Python Server Status</Text>
+                <Text
+                  style={[
+                    styles.statusText,
+                    { color: getPyConnectionStatusColor() },
+                  ]}
+                >
+                  {pyWsStatus.toUpperCase()}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.statusIndicator,
+                  { backgroundColor: getPyConnectionStatusColor() },
+                ]}
+              />
+            </View>
+
+            {pyWsStatus === "connected" && (
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={handleDisconnectPython}
+                disabled={isPyLoading}
+              >
+                <Text style={styles.secondaryButtonText}>Disconnect</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Python Server URL Card */}
+          <View style={styles.card}>
+            <View style={styles.fieldGroup}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Python WebSocket URL</Text>
+                <TouchableOpacity
+                  onPress={() => setPythonWsUrl(DEFAULT_SETTINGS.pythonWsUrl)}
+                >
+                  <Text style={styles.linkText}>Reset URL</Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                value={pythonWsUrl}
+                onChangeText={setPythonWsUrl}
+                placeholder="ws://localhost:8765"
+                placeholderTextColor={Theme.colors.textSecondary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+              />
+              <Text style={styles.helperText}>
+                Point to your local venue audio-analysis / cue bridge on the local network (e.g. ws://192.168.1.100:8765).
+              </Text>
+            </View>
+          </View>
+
+          {/* Python Save Status Banner */}
+          {pySaveMessage && (
+            <View style={styles.messageBanner}>
+              <Text style={styles.messageBannerText}>{pySaveMessage}</Text>
+            </View>
+          )}
+
+          {/* Python Server Action Buttons */}
+          <View style={styles.actionsContainer}>
+            <TouchableOpacity
+              style={[styles.primaryButton, { backgroundColor: '#8B5CF6' }, isPyLoading && styles.buttonDisabled]}
+              onPress={handleSaveAndConnectPython}
+              disabled={isPyLoading}
+            >
+              {isPyLoading ? (
+                <ActivityIndicator color={Theme.colors.white} />
+              ) : (
+                <Text style={styles.primaryButtonText}>Save & Connect to BLCC Server</Text>
+              )}
             </TouchableOpacity>
           </View>
 
@@ -464,5 +608,10 @@ const styles = StyleSheet.create({
     color: Theme.colors.textSecondary,
     lineHeight: 18,
     marginBottom: Theme.spacing.xs,
+  },
+  sectionDivider: {
+    height: 1,
+    backgroundColor: Theme.colors.border,
+    marginVertical: Theme.spacing.xl,
   },
 });

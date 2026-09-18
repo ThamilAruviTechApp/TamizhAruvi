@@ -133,11 +133,17 @@ export default function MotorScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <StatusBar style="auto" />
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
+      <StatusBar style="dark" />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.scrollView}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.header}>
-          <Text style={styles.title}>Launch Motor</Text>
-          <Text style={styles.subtitle}>Control the main motor</Text>
+          <Text style={styles.title}>Launch Motor Rig</Text>
+          <Text style={styles.subtitle}>
+            Curtain Reveal Rig & Hydraulic Lift Controller
+          </Text>
         </View>
 
         <MotorControls
@@ -151,16 +157,35 @@ export default function MotorScreen() {
 
         {/* Status Display */}
         <View style={styles.statusCard}>
-          <Text style={styles.statusTitle}>Motor Status</Text>
-          <Text style={styles.statusText}>
-            Direction: {motorState.direction}
-          </Text>
-          <Text style={styles.statusText}>
-            Status: {motorState.isRunning ? 'Running' : 'Stopped'}
-          </Text>
-          <Text style={styles.statusText}>
-            Connection: {isConnected ? 'Connected' : 'Disconnected'}
-          </Text>
+          <Text style={styles.statusTitle}>Motor Telemetry</Text>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Drive Motion</Text>
+            <Text style={[styles.statusValBold, { textTransform: 'uppercase' }]}>
+              {motorState.direction}
+            </Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Rig State</Text>
+            <Text
+              style={[
+                styles.statusValBold,
+                { color: motorState.isRunning ? '#059669' : '#64748b' },
+              ]}
+            >
+              {motorState.isRunning ? 'RUNNING' : 'STOPPED'}
+            </Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Network Mesh</Text>
+            <Text
+              style={[
+                styles.statusValBold,
+                { color: isConnected ? '#059669' : '#e11d48' },
+              ]}
+            >
+              {isConnected ? 'ONLINE' : 'DISCONNECTED'}
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -170,53 +195,67 @@ export default function MotorScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: '#f8fafc',
   },
   scrollView: {
     flex: 1,
   },
   content: {
-    padding: Theme.spacing.md,
-    paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
+    padding: 16,
+    paddingBottom: Platform.OS === 'android' ? 90 : 70,
   },
   header: {
     alignItems: 'center',
+    marginBottom: 16,
   },
   title: {
-    fontSize: Theme.fonts.size.title,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.primary,
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0f172a',
     textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
+    marginBottom: 4,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
     textAlign: 'center',
-    marginBottom: Theme.spacing.lg,
   },
   statusCard: {
-    backgroundColor: Theme.colors.white,
-    padding: Theme.spacing.md,
-    borderRadius: Theme.borderRadius.lg,
-    marginBottom: Theme.spacing.lg,
-    ...Theme.shadows.md,
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginTop: 16,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
   },
   statusTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.md,
-    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 10,
+    letterSpacing: -0.2,
   },
-  statusText: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.sm,
-    textAlign: 'center',
+  statusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  statusLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  statusValBold: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0f172a',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
 });

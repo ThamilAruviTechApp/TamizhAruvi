@@ -10,12 +10,11 @@ import React from "react";
 import { Platform, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-// You can explore the built-in icon families and icons on the web at https://icons.expo.fyi/
 function TabBarIcon(props: {
   name: React.ComponentProps<typeof FontAwesome>["name"];
   color: string;
 }) {
-  return <FontAwesome size={22} style={{ marginBottom: -3 }} {...props} />;
+  return <FontAwesome size={20} style={{ marginBottom: -2 }} {...props} />;
 }
 
 function TabLayout() {
@@ -25,39 +24,40 @@ function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Theme.colors.primary,
-        tabBarInactiveTintColor: Theme.colors.textSecondary,
+        tabBarActiveTintColor: "#4f46e5",
+        tabBarInactiveTintColor: "#64748b",
         tabBarStyle: {
-          backgroundColor: Theme.colors.surface,
-          borderTopColor: Theme.colors.border,
+          backgroundColor: "#ffffff",
+          borderTopColor: "#e2e8f0",
           borderTopWidth: 1,
-          paddingTop: 8,
-          paddingBottom: Platform.OS === "android" ? 12 : 8,
-          paddingHorizontal: 8,
-          height: Platform.OS === "android" ? 75 : 65,
-          elevation: 8,
-          shadowColor: Theme.colors.shadow,
+          paddingTop: 6,
+          paddingBottom: Platform.OS === "android" ? 10 : 8,
+          paddingHorizontal: 4,
+          height: Platform.OS === "android" ? 68 : 60,
+          elevation: 6,
+          shadowColor: "#0f172a",
           shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.1,
-          shadowRadius: 8,
+          shadowOpacity: 0.05,
+          shadowRadius: 6,
         },
         tabBarLabelStyle: {
           fontFamily: Theme.fonts.family.regular,
-          fontSize: Theme.fonts.size.xs,
-          fontWeight: Theme.fonts.weight.medium,
-          marginTop: 4,
+          fontSize: 10,
+          fontWeight: "700",
+          marginTop: 2,
         },
         headerStyle: {
-          backgroundColor: Theme.colors.surface,
+          backgroundColor: "#ffffff",
           elevation: 0,
           shadowOpacity: 0,
           borderBottomWidth: 1,
-          borderBottomColor: Theme.colors.border,
+          borderBottomColor: "#e2e8f0",
         },
         headerTitleStyle: {
           fontFamily: Theme.fonts.family.bold,
-          fontSize: Theme.fonts.size.lg,
-          color: Theme.colors.text,
+          fontSize: 17,
+          fontWeight: "800",
+          color: "#0f172a",
         },
         headerRight: () => (
           <View
@@ -73,11 +73,21 @@ function TabLayout() {
               onPress={() => router.push("/settings" as any)}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               accessibilityLabel="MQTT Settings"
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                backgroundColor: "#f1f5f9",
+                alignItems: "center",
+                justifyContent: "center",
+                borderWidth: 1,
+                borderColor: "#e2e8f0",
+              }}
             >
               <FontAwesome
                 name="cog"
-                size={20}
-                color={Theme.colors.textSecondary}
+                size={18}
+                color="#475569"
               />
             </TouchableOpacity>
           </View>
@@ -88,22 +98,25 @@ function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} />,
+          headerShown: false,
+          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={String(color)} />,
         }}
       />
       <Tabs.Screen
         name="photobooth"
         options={{
-          title: "Photobooth",
-          tabBarIcon: ({ color }) => <TabBarIcon name="camera" color={color} />,
+          title: "Photo",
+          headerTitle: "Photo Booth Cue",
+          tabBarIcon: ({ color }) => <TabBarIcon name="camera" color={String(color)} />,
         }}
       />
       <Tabs.Screen
         name="lamps"
         options={{
           title: "Lamps",
+          headerTitle: "குத்துவிளக்கு • Lamps",
           tabBarIcon: ({ color }) => (
-            <TabBarIcon name="lightbulb-o" color={color} />
+            <TabBarIcon name="lightbulb-o" color={String(color)} />
           ),
         }}
       />
@@ -111,15 +124,37 @@ function TabLayout() {
         name="motor"
         options={{
           title: "Motor",
-          tabBarIcon: ({ color }) => <TabBarIcon name="gears" color={color} />,
+          headerTitle: "Launch Motor Rig",
+          tabBarIcon: ({ color }) => <TabBarIcon name="gears" color={String(color)} />,
         }}
       />
       <Tabs.Screen
         name="backstage"
         options={{
           title: "Backstage",
+          headerTitle: "Backstage LED Array",
           tabBarIcon: ({ color }) => (
-            <TabBarIcon name="sliders" color={color} />
+            <TabBarIcon name="sliders" color={String(color)} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="kingcontrol"
+        options={{
+          title: "King",
+          headerTitle: "மன்னர் காட்சி • King Cue",
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="star" color={String(color)} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="blcc"
+        options={{
+          title: "BLCC",
+          headerTitle: "BLCC Backdrop Cue",
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="music" color={String(color)} />
           ),
         }}
       />
@@ -131,8 +166,8 @@ export default function TabLayoutWithProvider() {
   return (
     <ConnectionProvider>
       <SafeAreaView
-        style={{ flex: 1, backgroundColor: Theme.colors.surface }}
-        edges={["top", "bottom"]}
+        style={{ flex: 1, backgroundColor: "#ffffff" }}
+        edges={["bottom"]}
       >
         <TabLayout />
       </SafeAreaView>

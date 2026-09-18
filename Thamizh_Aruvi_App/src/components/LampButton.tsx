@@ -69,24 +69,35 @@ export const LampButton: React.FC<LampButtonProps> = ({
   };
 
   const getButtonColor = () => {
-    if (isPending) return Theme.colors.devicePending || '#FFA500';
-    return isOn ? (Theme.colors.deviceOn || '#4CAF50') : (Theme.colors.deviceOff || '#757575');
+    if (isPending) return '#f59e0b';
+    return isOn ? '#d97706' : '#ffffff';
+  };
+
+  const getBorderColor = () => {
+    if (isPending) return '#f59e0b';
+    return isOn ? '#b45309' : '#cbd5e1';
   };
 
   // Web-compatible shadow styles
   const getShadowStyle = () => {
     if (Platform.OS === 'web') {
       return isOn && !isPending ? {
-        boxShadow: `0 0 20px ${Theme.colors.accent || '#4CAF50'}40`,
+        boxShadow: '0 0 20px rgba(245, 158, 11, 0.45)',
       } : {};
     } else {
       return isOn && !isPending ? {
-        shadowColor: Theme.colors.accent || '#4CAF50',
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.8,
-        shadowRadius: 15,
-        elevation: 10,
-      } : {};
+        shadowColor: '#f59e0b',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.6,
+        shadowRadius: 10,
+        elevation: 6,
+      } : {
+        shadowColor: '#0f172a',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 3,
+        elevation: 1,
+      };
     }
   };
 
@@ -107,6 +118,7 @@ export const LampButton: React.FC<LampButtonProps> = ({
             height: size,
             borderRadius: size / 2,
             backgroundColor: getButtonColor(),
+            borderColor: getBorderColor(),
           },
           getShadowStyle(),
         ]}
@@ -117,8 +129,8 @@ export const LampButton: React.FC<LampButtonProps> = ({
         accessibilityRole="button"
         accessibilityState={{ selected: isOn }}
       >
-        <Text style={[styles.lampNumber, { fontSize: size * 0.25 }]}>{id}</Text>
-        <Text style={[styles.lampStatus, { fontSize: size * 0.15 }]}>
+        <Text style={[styles.lampNumber, { fontSize: size * 0.25, color: isOn ? '#ffffff' : '#0f172a' }]}>{id}</Text>
+        <Text style={[styles.lampStatus, { fontSize: size * 0.15, color: isOn ? '#fef3c7' : '#64748b' }]}>
           {isPending ? 'WAIT' : isOn ? 'ON' : 'OFF'}
         </Text>
       </TouchableOpacity>
@@ -130,28 +142,26 @@ const styles = StyleSheet.create({
   button: {
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Theme.colors.white || '#FFFFFF',
+    borderWidth: 2.5,
   },
   lampNumber: {
-    color: Theme.colors.white || '#FFFFFF',
-    fontWeight: Theme.fonts.weight.bold || '700',
+    fontWeight: '800',
     fontFamily: Platform.select({
-      ios: 'System',
-      android: 'Roboto',
-      web: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      ios: 'Menlo',
+      android: 'monospace',
+      web: 'monospace',
     }),
     textAlign: 'center',
   },
   lampStatus: {
-    color: Theme.colors.white || '#FFFFFF',
-    fontWeight: Theme.fonts.weight.medium || '500',
+    fontWeight: '700',
+    letterSpacing: 0.5,
     fontFamily: Platform.select({
-      ios: 'System',
-      android: 'Roboto',
-      web: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      ios: 'Menlo',
+      android: 'monospace',
+      web: 'monospace',
     }),
     textAlign: 'center',
-    marginTop: 2,
+    marginTop: 1,
   },
 });
