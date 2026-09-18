@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface MotorState {
   speed: number;
-  direction: 'forward' | 'reverse' | 'stop';
+  direction: 'open' | 'forward' | 'reverse' | 'stop';
   isRunning: boolean;
 }
 
@@ -48,8 +48,12 @@ export default function MotorScreen() {
     const directionUnsubscribe = FirebaseService.subscribeToDeviceState(
       'tamizhAruvi/motor/direction',
       (value) => {
-        const direction = (value || 'stop') as 'forward' | 'reverse' | 'stop';
-        setMotorState(prev => ({ ...prev, direction }));
+        const direction = (value || 'stop') as 'open' | 'forward' | 'reverse' | 'stop';
+        setMotorState(prev => ({
+          ...prev,
+          direction,
+          isRunning: direction === 'open' || direction === 'forward',
+        }));
       }
     );
     unsubscribeFunctions.push(directionUnsubscribe);
@@ -100,13 +104,14 @@ export default function MotorScreen() {
     }
   };
 
-  const handleDirectionChange = async (direction: 'forward' | 'reverse' | 'stop') => {
+  const handleDirectionChange = async (direction: 'open' | 'stop') => {
     if (!isUIEnabled(isConnected)) return;
+    const isOpening = direction === 'open';
     setMotorState(prev => ({ 
       ...prev, 
       direction,
-      isRunning: direction !== 'stop',
-      speed: direction === 'stop' ? 0 : prev.speed
+      isRunning: isOpening,
+      speed: isOpening ? (prev.speed || 75) : 0,
     }));
 
     try {
@@ -114,15 +119,16 @@ export default function MotorScreen() {
       await Promise.all([
         publish('tamizhAruvi/motor/direction', direction),
         publish('tamizhAruvi/motor/command', direction.toUpperCase()),
-        // If stopping, also set speed to 0
-        ...(direction === 'stop' ? [publish('tamizhAruvi/motor/speed', '0')] : []),
+        // Also send legacy FORWARD / STOP command for maximum firmware compatibility
+        ...(isOpening ? [publish('tamizhAruvi/motor/command', 'FORWARD')] : []),
+        ...(direction === 'stop' ? [publish('tamizhAruvi/motor/speed', '0'), publish('tamizhAruvi/motor/command', 'STOP')] : []),
       ]);
 
       // Update Firebase state (syncs across devices)
       await Promise.all([
         FirebaseService.setDeviceState('tamizhAruvi/motor/direction', direction),
-        FirebaseService.setDeviceState('tamizhAruvi/motor/status', direction === 'stop' ? 'STOPPED' : 'RUNNING'),
-        // If stopping, also update speed to 0
+        FirebaseService.setDeviceState('tamizhAruvi/motor/status', isOpening ? 'RUNNING' : 'STOPPED'),
+        FirebaseService.setDeviceState('tamizhAruvi/motor/power', isOpening ? 'ON' : 'OFF'),
         ...(direction === 'stop' ? [FirebaseService.setDeviceState('tamizhAruvi/motor/speed', '0')] : []),
       ]);
     } catch (error) {
@@ -161,7 +167,7 @@ export default function MotorScreen() {
           <View style={styles.statusRow}>
             <Text style={styles.statusLabel}>Drive Motion</Text>
             <Text style={[styles.statusValBold, { textTransform: 'uppercase' }]}>
-              {motorState.direction}
+              {motorState.direction === 'open' || motorState.direction === 'forward' ? 'OPEN' : 'STOP'}
             </Text>
           </View>
           <View style={styles.statusRow}>
@@ -172,7 +178,7 @@ export default function MotorScreen() {
                 { color: motorState.isRunning ? '#059669' : '#64748b' },
               ]}
             >
-              {motorState.isRunning ? 'RUNNING' : 'STOPPED'}
+              {motorState.isRunning ? 'OPENING' : 'STOPPED'}
             </Text>
           </View>
           <View style={styles.statusRow}>
