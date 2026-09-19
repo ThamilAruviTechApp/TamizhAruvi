@@ -488,6 +488,18 @@ export const FirebaseService = {
         "tamizhAruvi/kingcontrol/pattern",
         callback,
       ),
+
+    setSequence: (sequence: string) =>
+      FirebaseService.setDeviceState(
+        "tamizhAruvi/kingcontrol/sequence",
+        sequence,
+      ),
+
+    subscribeSequence: (callback: (sequence: string | null) => void) =>
+      FirebaseService.subscribeToDeviceState(
+        "tamizhAruvi/kingcontrol/sequence",
+        callback,
+      ),
   },
 };
 

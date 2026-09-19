@@ -11,6 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -25,6 +26,45 @@ const GOLD = '#d97706';
 const GOLD_LIGHT = '#f59e0b';
 const GOLD_BG = '#fffbeb';
 const GOLD_BORDER = '#fde68a';
+
+export interface KingSequence {
+  id: string; // '1', '2', '3', '4'
+  name: string;
+  orderDescription: string;
+  icon: string;
+  badge: string;
+}
+
+export const KING_SEQUENCES: KingSequence[] = [
+  {
+    id: '1',
+    name: 'Royal Entry',
+    orderDescription: 'Static → Fade In → Wave → Breath',
+    icon: '👑',
+    badge: 'SEQ 1',
+  },
+  {
+    id: '2',
+    name: 'Dramatic Build',
+    orderDescription: 'Breath → Fade In → Wave → Pulse',
+    icon: '🔥',
+    badge: 'SEQ 2',
+  },
+  {
+    id: '3',
+    name: 'Wave & Pulse',
+    orderDescription: 'Wave → Pulse → Fade Out → Solid',
+    icon: '⚡',
+    badge: 'SEQ 3',
+  },
+  {
+    id: '4',
+    name: 'Ceremonial Glow',
+    orderDescription: 'Fade In → Solid → Breath → Fade Out',
+    icon: '✨',
+    badge: 'SEQ 4',
+  },
+];
 
 export const KING_PATTERNS: Pattern[] = [
   { id: '0', name: 'Solid', description: 'Solid brightness', icon: '💡' },
@@ -45,10 +85,11 @@ export default function KingControlScreen() {
   const [state, setState] = useState<KingControlState>({
     lights: Array(TOTAL_LIGHTS).fill(false),
   });
-  const [pattern, setPattern] = useState<string>('0');
+  const [pattern, setPattern] = useState<string | null>('0');
+  const [activeSequence, setActiveSequence] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Subscribe to real-time Firebase updates for each light & pattern
+  // Subscribe to real-time Firebase updates for each light, pattern & sequence
   useEffect(() => {
     const unsubscribers = Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
       FirebaseService.kingcontrol.subscribeLightState(i + 1, (value) => {
@@ -64,17 +105,32 @@ export default function KingControlScreen() {
 
     const unsubscribePattern = FirebaseService.kingcontrol.subscribePattern(
       (value) => {
-        if (value !== null) {
+        if (value !== null && value !== 'NONE') {
           setPattern(value);
+          // When a manual pattern is selected on another device, sequence is unselected
+          setActiveSequence(null);
         }
       },
     );
     unsubscribers.push(unsubscribePattern);
 
+    const unsubscribeSequence = FirebaseService.kingcontrol.subscribeSequence(
+      (value) => {
+        if (value && value !== '0' && value !== 'NONE' && value !== 'OFF') {
+          setActiveSequence(value);
+          // Sequence active -> single pattern becomes unselected
+          setPattern(null);
+        } else {
+          setActiveSequence(null);
+        }
+      },
+    );
+    unsubscribers.push(unsubscribeSequence);
+
     // Load initial state from Firebase
     const loadInitialState = async () => {
       try {
-        const [values, savedPattern] = await Promise.all([
+        const [values, savedPattern, savedSequence] = await Promise.all([
           Promise.all(
             Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
               FirebaseService.getDeviceState(
@@ -83,14 +139,19 @@ export default function KingControlScreen() {
             ),
           ),
           FirebaseService.getDeviceState('tamizhAruvi/kingcontrol/pattern'),
+          FirebaseService.getDeviceState('tamizhAruvi/kingcontrol/sequence'),
         ]);
 
         setState({
           lights: values.map((v) => v === 'ON'),
         });
 
-        if (savedPattern) {
+        if (savedSequence && savedSequence !== '0' && savedSequence !== 'NONE') {
+          setActiveSequence(savedSequence);
+          setPattern(null);
+        } else if (savedPattern) {
           setPattern(savedPattern);
+          setActiveSequence(null);
         }
       } catch (error) {
         console.error('Failed to load initial king control state:', error);
@@ -103,6 +164,11 @@ export default function KingControlScreen() {
       unsubscribers.forEach((unsub) => unsub());
     };
   }, []);
+
+  const allOn = state.lights.every(Boolean);
+  const allOff = state.lights.every((l) => !l);
+  const activeCount = state.lights.filter(Boolean).length;
+  const uiEnabled = isUIEnabled(isConnected);
 
   const handleAllOn = async () => {
     if (!isUIEnabled(isConnected)) return;
@@ -127,11 +193,13 @@ export default function KingControlScreen() {
   const handleAllOff = async () => {
     if (!isUIEnabled(isConnected)) return;
     setLoading(true);
+    setActiveSequence(null);
     try {
-      await FirebaseService.kingcontrol.setAllLightsState('OFF');
-      // Publish master ALL OFF and individual light topics
       await Promise.all([
+        FirebaseService.kingcontrol.setAllLightsState('OFF'),
+        FirebaseService.kingcontrol.setSequence('0'),
         publish('tamizhAruvi/kingcontrol/all', 'OFF'),
+        publish('tamizhAruvi/kingcontrol/sequence', '0'),
         ...Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
           publish(`tamizhAruvi/kingcontrol/light${i + 1}/power`, 'OFF'),
         ),
@@ -148,6 +216,14 @@ export default function KingControlScreen() {
     if (!isUIEnabled(isConnected)) return;
     const newValue = !state.lights[index];
     const statusText = newValue ? 'ON' : 'OFF';
+
+    // If turning OFF any light while sequence is running, cancel sequence
+    if (!newValue && activeSequence) {
+      setActiveSequence(null);
+      FirebaseService.kingcontrol.setSequence('0');
+      publish('tamizhAruvi/kingcontrol/sequence', '0');
+    }
+
     // Optimistic update
     setState((prev) => {
       const lights = [...prev.lights];
@@ -164,12 +240,79 @@ export default function KingControlScreen() {
     }
   };
 
-  const handlePatternChange = async (newPattern: string) => {
+  const handleSequenceSelect = async (seqId: string) => {
     if (!isUIEnabled(isConnected)) return;
-    setPattern(newPattern);
+
+    // Strict validation: Must have all 6 lights ON to activate sequence
+    if (!allOn) {
+      Alert.alert(
+        'All 6 Panels Required',
+        `Automated sequences require all 6 character panels to be illuminated (${activeCount} of 6 currently active).\n\nPlease turn ON all 6 panels first.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Turn All 6 ON', onPress: handleAllOn },
+        ]
+      );
+      return;
+    }
+
+    // If already active, toggle off to standby
+    if (activeSequence === seqId) {
+      setActiveSequence(null);
+      setPattern('0');
+      try {
+        await Promise.all([
+          FirebaseService.kingcontrol.setSequence('0'),
+          FirebaseService.kingcontrol.setPattern('0'),
+          publish('tamizhAruvi/kingcontrol/sequence', '0'),
+          publish('tamizhAruvi/kingcontrol/pattern', '0'),
+        ]);
+      } catch (e) {
+        console.error('Failed to cancel sequence:', e);
+      }
+      return;
+    }
+
+    // Activating sequence:
+    setActiveSequence(seqId);
+    setPattern(null);
+
     try {
       await Promise.all([
+        FirebaseService.kingcontrol.setSequence(seqId),
+        FirebaseService.kingcontrol.setPattern('NONE'),
+        publish('tamizhAruvi/kingcontrol/sequence', seqId),
+      ]);
+    } catch (error) {
+      console.error('Failed to trigger sequence on King Control:', error);
+    }
+  };
+
+  const handlePatternChange = async (newPattern: string) => {
+    if (!isUIEnabled(isConnected)) return;
+
+    // Strict validation: Must have all 6 lights ON to select pattern
+    if (!allOn) {
+      Alert.alert(
+        'All 6 Panels Required',
+        `Flash pattern effects require all 6 character panels to be illuminated (${activeCount} of 6 currently active).\n\nPlease turn ON all 6 panels first.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Turn All 6 ON', onPress: handleAllOn },
+        ]
+      );
+      return;
+    }
+
+    // Selecting a pattern unselects sequence mode
+    setActiveSequence(null);
+    setPattern(newPattern);
+
+    try {
+      await Promise.all([
+        FirebaseService.kingcontrol.setSequence('0'),
         FirebaseService.kingcontrol.setPattern(newPattern),
+        publish('tamizhAruvi/kingcontrol/sequence', '0'),
         publish('tamizhAruvi/kingcontrol/pattern', newPattern),
       ]);
     } catch (error) {
@@ -177,10 +320,111 @@ export default function KingControlScreen() {
     }
   };
 
-  const allOn = state.lights.every(Boolean);
-  const allOff = state.lights.every((l) => !l);
-  const activeCount = state.lights.filter(Boolean).length;
-  const uiEnabled = isUIEnabled(isConnected);
+  const renderSequenceCard = (seq: KingSequence) => {
+    const isSelected = activeSequence === seq.id;
+    const isLocked = !allOn;
+
+    return (
+      <TouchableOpacity
+        key={seq.id}
+        style={[
+          styles.sequenceButton,
+          isSelected ? styles.sequenceButtonActive : styles.sequenceButtonInactive,
+          isLocked && styles.sequenceButtonLocked,
+          !uiEnabled && styles.buttonDisabled,
+        ]}
+        onPress={() => handleSequenceSelect(seq.id)}
+        disabled={!uiEnabled}
+        activeOpacity={0.8}
+      >
+        <View style={styles.sequenceButtonHeader}>
+          <Text style={styles.sequenceIcon}>{isLocked ? '🔒' : seq.icon}</Text>
+          <View
+            style={[
+              styles.sequenceBadgePill,
+              isSelected && styles.sequenceBadgePillActive,
+              isLocked && styles.sequenceBadgePillLocked,
+            ]}
+          >
+            <Text
+              style={[
+                styles.sequenceBadgeText,
+                isSelected && styles.sequenceBadgeTextActive,
+                isLocked && styles.sequenceBadgeTextLocked,
+              ]}
+            >
+              {isLocked ? 'LOCKED' : seq.badge}
+            </Text>
+          </View>
+        </View>
+
+        <Text
+          style={[
+            styles.sequenceName,
+            isSelected ? styles.sequenceNameActive : styles.sequenceNameInactive,
+            isLocked && styles.sequenceNameLocked,
+          ]}
+          numberOfLines={1}
+        >
+          {seq.name}
+        </Text>
+
+        <Text
+          style={[
+            styles.sequenceOrder,
+            isSelected ? styles.sequenceOrderActive : styles.sequenceOrderInactive,
+            isLocked && styles.sequenceOrderLocked,
+          ]}
+          numberOfLines={2}
+        >
+          {seq.orderDescription}
+        </Text>
+
+        <View
+          style={[
+            styles.sequenceTimingBadge,
+            isSelected && styles.sequenceTimingBadgeActive,
+            isLocked && styles.sequenceTimingBadgeLocked,
+          ]}
+        >
+          <Text
+            style={[
+              styles.sequenceTimingText,
+              isSelected && styles.sequenceTimingTextActive,
+              isLocked && styles.sequenceTimingTextLocked,
+            ]}
+          >
+            10s / stage • 40s cycle
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.sequenceStatusTag,
+            isSelected && styles.sequenceStatusTagActive,
+            isLocked && styles.sequenceStatusTagLocked,
+          ]}
+        >
+          <View
+            style={[
+              styles.sequenceStatusDot,
+              { backgroundColor: isSelected ? '#ffffff' : isLocked ? '#cbd5e1' : '#94a3b8' },
+            ]}
+          />
+          <Text
+            style={[
+              styles.sequenceStatusTagText,
+              isSelected && styles.sequenceStatusTagTextActive,
+              isLocked && styles.sequenceStatusTagTextLocked,
+            ]}
+            numberOfLines={1}
+          >
+            {isSelected ? 'RUNNING (LOOP)' : isLocked ? 'NEEDS ALL 6 ON' : 'TAP TO ACTIVATE'}
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
@@ -357,17 +601,132 @@ export default function KingControlScreen() {
           </View>
         </View>
 
+        {/* Automated Stage Sequences Card (Guaranteed 2 Rows x 2 Columns Grid) */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <View style={styles.titleWithIcon}>
+              <FontAwesome name="list-ol" size={16} color={GOLD} />
+              <Text style={styles.cardTitle}>Automated Stage Sequences</Text>
+            </View>
+            <View
+              style={[
+                styles.sequenceHeaderBadge,
+                activeSequence ? styles.sequenceHeaderBadgeActive : null,
+                !allOn ? styles.sequenceHeaderBadgeLocked : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sequenceHeaderBadgeText,
+                  activeSequence ? styles.sequenceHeaderBadgeTextActive : null,
+                  !allOn ? styles.sequenceHeaderBadgeTextLocked : null,
+                ]}
+              >
+                {activeSequence
+                  ? `ACTIVE: SEQ #${activeSequence}`
+                  : !allOn
+                  ? '🔒 LOCKED (REQUIRES ALL 6 ON)'
+                  : '4 TIMED CUES (10s)'}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.cardSubtitle}>
+            Continuous infinite looping. All 6 ESP32 boards cycle through 4 patterns (10s each, 40s cycle). All 6 panels must be ON.
+          </Text>
+
+          {/* Validation Warning & Shortcut Banner */}
+          {!allOn && (
+            <View style={styles.lockedWarningBox}>
+              <View style={styles.lockedWarningIconWrap}>
+                <FontAwesome name="lock" size={16} color="#d97706" />
+              </View>
+              <View style={styles.lockedWarningContent}>
+                <Text style={styles.lockedWarningTitle}>Sequences Locked</Text>
+                <Text style={styles.lockedWarningSub}>
+                  Turn ON all 6 character panels ({activeCount}/6 lit) before activating automated sequences.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.unlockQuickBtn}
+                onPress={handleAllOn}
+                activeOpacity={0.8}
+                disabled={!uiEnabled || loading}
+              >
+                <Text style={styles.unlockQuickBtnText}>Turn All 6 ON</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* 2 Rows x 2 Columns Layout */}
+          <View style={styles.sequenceGrid}>
+            <View style={styles.sequenceRow}>
+              {renderSequenceCard(KING_SEQUENCES[0])}
+              {renderSequenceCard(KING_SEQUENCES[1])}
+            </View>
+            <View style={[styles.sequenceRow, { marginTop: 10 }]}>
+              {renderSequenceCard(KING_SEQUENCES[2])}
+              {renderSequenceCard(KING_SEQUENCES[3])}
+            </View>
+          </View>
+        </View>
+
         {/* Flash Pattern Mode Card */}
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
-            <Text style={styles.cardTitle}>Flash Pattern Mode</Text>
-            <Text style={styles.cardHeaderBadge}>FX ENGINE</Text>
+            <View style={styles.titleWithIcon}>
+              <FontAwesome name="magic" size={16} color={GOLD} />
+              <Text style={styles.cardTitle}>Flash Pattern Mode</Text>
+            </View>
+            <Text
+              style={[
+                styles.cardHeaderBadge,
+                !allOn ? styles.lockedBadgeText : null,
+              ]}
+            >
+              {activeSequence
+                ? 'UNSELECTED (SEQ RUNNING)'
+                : !allOn
+                ? '🔒 LOCKED'
+                : 'FX ENGINE'}
+            </Text>
           </View>
+
+          {!allOn && (
+            <View style={styles.lockedWarningBox}>
+              <View style={styles.lockedWarningIconWrap}>
+                <FontAwesome name="lock" size={16} color="#d97706" />
+              </View>
+              <View style={styles.lockedWarningContent}>
+                <Text style={styles.lockedWarningTitle}>Patterns Locked</Text>
+                <Text style={styles.lockedWarningSub}>
+                  Patterns require all 6 panels to be ON ({activeCount}/6 lit).
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.unlockQuickBtn}
+                onPress={handleAllOn}
+                activeOpacity={0.8}
+                disabled={!uiEnabled || loading}
+              >
+                <Text style={styles.unlockQuickBtnText}>Turn All 6 ON</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {allOn && activeSequence ? (
+            <View style={styles.sequenceActiveHintBox}>
+              <FontAwesome name="info-circle" size={14} color="#b45309" />
+              <Text style={styles.sequenceActiveHintText}>
+                Sequence #{activeSequence} is currently running. Tap any pattern below to exit sequence mode and return to single pattern.
+              </Text>
+            </View>
+          ) : null}
+
           <PatternPicker
             patterns={KING_PATTERNS}
-            selectedPattern={pattern}
+            selectedPattern={pattern || ''}
             onSelectPattern={handlePatternChange}
-            disabled={!uiEnabled}
+            disabled={!uiEnabled || !allOn}
           />
         </View>
 
@@ -746,5 +1105,276 @@ const styles = StyleSheet.create({
 
   buttonDisabled: {
     opacity: 0.5,
+  },
+
+  // Automated Sequence Card Styles
+  titleWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sequenceHeaderBadge: {
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  sequenceHeaderBadgeActive: {
+    backgroundColor: '#fef3c7',
+    borderColor: '#fde68a',
+  },
+  sequenceHeaderBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748b',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    letterSpacing: 0.5,
+  },
+  sequenceHeaderBadgeTextActive: {
+    color: '#b45309',
+  },
+  sequenceGrid: {
+    marginTop: 4,
+  },
+  sequenceRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  sequenceButton: {
+    flex: 1,
+    borderRadius: 14,
+    padding: 11,
+    borderWidth: 1.5,
+    justifyContent: 'space-between',
+    minHeight: 135,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  sequenceButtonActive: {
+    backgroundColor: '#fffbeb',
+    borderColor: '#f59e0b',
+    shadowColor: '#f59e0b',
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  sequenceButtonInactive: {
+    backgroundColor: '#ffffff',
+    borderColor: '#e2e8f0',
+  },
+  sequenceButtonHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  sequenceIcon: {
+    fontSize: 20,
+  },
+  sequenceBadgePill: {
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  sequenceBadgePillActive: {
+    backgroundColor: '#fef3c7',
+  },
+  sequenceBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#64748b',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  sequenceBadgeTextActive: {
+    color: '#b45309',
+  },
+  sequenceName: {
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 3,
+  },
+  sequenceNameActive: {
+    color: '#92400e',
+  },
+  sequenceNameInactive: {
+    color: '#0f172a',
+  },
+  sequenceOrder: {
+    fontSize: 10,
+    lineHeight: 14,
+    marginBottom: 6,
+  },
+  sequenceOrderActive: {
+    color: '#b45309',
+    fontWeight: '600',
+  },
+  sequenceOrderInactive: {
+    color: '#64748b',
+  },
+  sequenceTimingBadge: {
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginBottom: 6,
+  },
+  sequenceTimingBadgeActive: {
+    backgroundColor: '#fef3c7',
+  },
+  sequenceTimingText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#64748b',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  sequenceTimingTextActive: {
+    color: '#92400e',
+  },
+  sequenceStatusTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#f8fafc',
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+  },
+  sequenceStatusTagActive: {
+    backgroundColor: '#d97706',
+  },
+  sequenceStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  sequenceStatusTagText: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: '#64748b',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  sequenceStatusTagTextActive: {
+    color: '#ffffff',
+  },
+  sequenceActiveHintBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    marginBottom: 6,
+  },
+  sequenceActiveHintText: {
+    fontSize: 11,
+    color: '#92400e',
+    fontWeight: '600',
+    flex: 1,
+  },
+
+  // Locked States & Warning Banners
+  sequenceButtonLocked: {
+    opacity: 0.7,
+    backgroundColor: '#f8fafc',
+    borderColor: '#e2e8f0',
+  },
+  sequenceBadgePillLocked: {
+    backgroundColor: '#f1f5f9',
+  },
+  sequenceBadgeTextLocked: {
+    color: '#94a3b8',
+  },
+  sequenceNameLocked: {
+    color: '#64748b',
+  },
+  sequenceOrderLocked: {
+    color: '#94a3b8',
+  },
+  sequenceTimingBadgeLocked: {
+    backgroundColor: '#f1f5f9',
+  },
+  sequenceTimingTextLocked: {
+    color: '#94a3b8',
+  },
+  sequenceStatusTagLocked: {
+    backgroundColor: '#f1f5f9',
+  },
+  sequenceStatusTagTextLocked: {
+    color: '#94a3b8',
+  },
+  sequenceHeaderBadgeLocked: {
+    backgroundColor: '#fef3c7',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+  },
+  sequenceHeaderBadgeTextLocked: {
+    color: '#b45309',
+    fontWeight: '800',
+  },
+  lockedBadgeText: {
+    color: '#b45309',
+    backgroundColor: '#fef3c7',
+  },
+  lockedWarningBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    borderRadius: 12,
+    padding: 10,
+    gap: 10,
+    marginBottom: 12,
+  },
+  lockedWarningIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#fef3c7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockedWarningContent: {
+    flex: 1,
+  },
+  lockedWarningTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#92400e',
+    marginBottom: 2,
+  },
+  lockedWarningSub: {
+    fontSize: 11,
+    color: '#b45309',
+    lineHeight: 15,
+  },
+  lockedSubText: {
+    fontSize: 11,
+    color: '#b45309',
+    lineHeight: 15,
+  },
+  unlockQuickBtn: {
+    backgroundColor: '#d97706',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  unlockQuickBtnText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

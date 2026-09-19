@@ -14,10 +14,10 @@ const int LIGHT_ID = 1;
 // =====================================================
 //                 WIFI + MQTT CONFIGURATION
 // =====================================================
-const char* WIFI_SSID     = "Suki";
+const char* WIFI_SSID     = "Rajin";
 const char* WIFI_PASSWORD = "12345678";
 
-const char* MQTT_HOST     = "10.132.108.117";
+const char* MQTT_HOST     = "10.201.101.117";
 const uint16_t MQTT_PORT  = 1883;
 
 // Unique client ID generated dynamically based on LIGHT_ID
@@ -33,16 +33,19 @@ String mqttClientId;
 #define PIN_V      13
 #define PIN_OUTER  12
 
-const int ledPins[] = {
-  PIN_T,
-  PIN_M,
-  PIN_L,
-  PIN_R,
-  PIN_V,
-  PIN_OUTER
+const int ledPins[9] = {
+  14, // Led 1: J1_U_24
+  15, // Led 2: J1_U_23
+  26, // Led 3: J1_U_26
+  13, // Led 4: J1_U_21
+  22, // Led 5: J1_U_22
+  27, // Led 6: J1_U_25
+  25, // Led 7: J1_U_27
+  32, // Led 8: J1_U_28
+  33  // Led 9: J1_U_29
 };
 
-const int LED_COUNT = 6;
+const int LED_COUNT = sizeof(ledPins) / sizeof(ledPins[0]); // 9 LED Channels
 
 // =====================================================
 //                     MQTT TOPICS
@@ -52,10 +55,12 @@ const int LED_COUNT = 6;
 // 2. tamizhAruvi/kingcontrol/light{LIGHT_ID}/pattern  -> Individual light pattern
 // 3. tamizhAruvi/kingcontrol/all                    -> Master All ON / All OFF
 // 4. tamizhAruvi/kingcontrol/pattern                -> Master flash pattern broadcast
+// 5. tamizhAruvi/kingcontrol/sequence               -> Master sequence broadcast
 String TOPIC_INDIVIDUAL_POWER;
 String TOPIC_INDIVIDUAL_PATTERN;
-const char* TOPIC_MASTER_ALL     = "tamizhAruvi/kingcontrol/all";
-const char* TOPIC_MASTER_PATTERN = "tamizhAruvi/kingcontrol/pattern";
+const char* TOPIC_MASTER_ALL      = "tamizhAruvi/kingcontrol/all";
+const char* TOPIC_MASTER_PATTERN  = "tamizhAruvi/kingcontrol/pattern";
+const char* TOPIC_MASTER_SEQUENCE = "tamizhAruvi/kingcontrol/sequence";
 
 // =====================================================
 //                 FLASH PATTERN MODES
@@ -70,10 +75,87 @@ enum LightPattern {
 };
 
 // =====================================================
+//               SEQUENCE ENGINE STRUCTS
+// =====================================================
+// Step inside a choreographed sequence
+struct SequenceStep {
+  LightPattern pattern;
+  unsigned long durationMs; // Duration in milliseconds
+};
+
+struct SequenceDef {
+  const char* name;
+  int stepCount;
+  SequenceStep steps[4];
+};
+
+// 4 Choreographed Multi-Stage Sequences
+// 10 seconds (10,000 ms) per stage, looping continuously
+const SequenceDef KING_SEQUENCES[4] = {
+  // Sequence 1: Royal Entry (Static -> Fade In -> Wave -> Breathing)
+  {
+    "Royal Entry",
+    4,
+    {
+      { PATTERN_SOLID,     10000 }, // Step 1: 10s Static Solid
+      { PATTERN_FADE_IN,   10000 }, // Step 2: 10s Fade In
+      { PATTERN_WAVE,      10000 }, // Step 3: 10s Wave chase
+      { PATTERN_BREATHING, 10000 }  // Step 4: 10s Breathing sine
+    }
+  },
+  // Sequence 2: Dramatic Build (Breathing -> Fade In -> Wave -> Pulse)
+  {
+    "Dramatic Build",
+    4,
+    {
+      { PATTERN_BREATHING, 10000 }, // Step 1: 10s Breathing
+      { PATTERN_FADE_IN,   10000 }, // Step 2: 10s Fade In
+      { PATTERN_WAVE,      10000 }, // Step 3: 10s Wave
+      { PATTERN_PULSE,     10000 }  // Step 4: 10s Strobe Pulse
+    }
+  },
+  // Sequence 3: Wave & Pulse (Wave -> Pulse -> Fade Out -> Solid)
+  {
+    "Wave & Pulse",
+    4,
+    {
+      { PATTERN_WAVE,      10000 }, // Step 1: 10s Wave
+      { PATTERN_PULSE,     10000 }, // Step 2: 10s Strobe Pulse
+      { PATTERN_FADE_OUT,  10000 }, // Step 3: 10s Fade Out
+      { PATTERN_SOLID,     10000 }  // Step 4: 10s Static Solid
+    }
+  },
+  // Sequence 4: Ceremonial Glow (Fade In -> Solid -> Breathing -> Fade Out)
+  {
+    "Ceremonial Glow",
+    4,
+    {
+      { PATTERN_FADE_IN,   10000 }, // Step 1: 10s Fade In
+      { PATTERN_SOLID,     10000 }, // Step 2: 10s Static Solid
+      { PATTERN_BREATHING, 10000 }, // Step 3: 10s Breathing
+      { PATTERN_FADE_OUT,  10000 }  // Step 4: 10s Fade Out
+    }
+  }
+};
+
+// =====================================================
+//             CHARACTER REVEALING ANIMATION
+// =====================================================
+bool isRevealing = false;
+unsigned long revealStartTime = 0;
+const unsigned long STROKE_DURATION_MS = 400; // Duration for each stroke to fade in smoothly (0 -> 255)
+const unsigned long STROKE_STAGGER_MS  = 300; // Stagger delay before next stroke starts (ledPins[0] -> ledPins[1] -> ledPins[2] -> ledPins[3]...)
+
+// =====================================================
 //                      STATE
 // =====================================================
 bool lightState = false;
 LightPattern currentPattern = PATTERN_SOLID;
+
+// Automated Sequence State (0 = None / Manual, 1..4 = Sequence 1..4)
+int currentSequence = 0;
+unsigned long sequenceStartTime = 0;
+
 unsigned long lastMqttAttempt = 0;
 
 WiFiClient wifiClient;
@@ -94,15 +176,10 @@ void writeAll(int value) {
 }
 
 // =====================================================
-//             PATTERN ANIMATION ENGINE
+//             PATTERN RENDER ENGINE
 // =====================================================
-void updatePatternAnimation() {
-  if (!lightState) {
-    writeAll(0);
-    return;
-  }
-
-  switch (currentPattern) {
+void renderPattern(LightPattern pat) {
+  switch (pat) {
     case PATTERN_SOLID:
       writeAll(255);
       break;
@@ -164,7 +241,76 @@ void updatePatternAnimation() {
   }
 }
 
+// =====================================================
+//             PATTERN & SEQUENCE ANIMATION
+// =====================================================
+void updatePatternAnimation() {
+  if (!lightState) {
+    writeAll(0);
+    return;
+  }
+
+  // 1. Character Revealing Effect (Stroke by stroke: ledPins[0] -> ledPins[1] -> ledPins[2] -> ledPins[3]...)
+  if (isRevealing) {
+    unsigned long elapsed = millis() - revealStartTime;
+    unsigned long totalRevealDuration = ((LED_COUNT - 1) * STROKE_STAGGER_MS) + STROKE_DURATION_MS;
+
+    if (elapsed >= totalRevealDuration) {
+      // Character fully revealed -> keep all pins lit at full brightness
+      isRevealing = false;
+      writeAll(255);
+    } else {
+      for (int i = 0; i < LED_COUNT; i++) {
+        unsigned long pinStart = i * STROKE_STAGGER_MS;
+        if (elapsed < pinStart) {
+          writeLed(i, 0);
+        } else if (elapsed >= pinStart + STROKE_DURATION_MS) {
+          writeLed(i, 255);
+        } else {
+          unsigned long pinElapsed = elapsed - pinStart;
+          // Smooth sine easing for artistic calligraphy reveal
+          float progress = (float)pinElapsed / (float)STROKE_DURATION_MS;
+          int brightness = constrain((int)(sin(progress * (PI / 2.0)) * 255.0), 0, 255);
+          writeLed(i, brightness);
+        }
+      }
+      return;
+    }
+  }
+
+  // 2. If an automated sequence is active (1..4)
+  if (currentSequence >= 1 && currentSequence <= 4) {
+    const SequenceDef& seq = KING_SEQUENCES[currentSequence - 1];
+
+    unsigned long totalDuration = 0;
+    for (int i = 0; i < seq.stepCount; i++) {
+      totalDuration += seq.steps[i].durationMs;
+    }
+    if (totalDuration == 0) totalDuration = 1000;
+
+    // Loop continuously (infinite looping)
+    unsigned long elapsed = (millis() - sequenceStartTime) % totalDuration;
+    unsigned long accumulated = 0;
+    LightPattern activeStepPattern = seq.steps[0].pattern;
+
+    for (int i = 0; i < seq.stepCount; i++) {
+      accumulated += seq.steps[i].durationMs;
+      if (elapsed < accumulated) {
+        activeStepPattern = seq.steps[i].pattern;
+        break;
+      }
+    }
+
+    renderPattern(activeStepPattern);
+    return;
+  }
+
+  // 3. Manual / broadcast pattern mode
+  renderPattern(currentPattern);
+}
+
 void setPattern(String patternStr) {
+  isRevealing = false; // Override character reveal
   patternStr.toUpperCase();
   if (patternStr == "0" || patternStr == "SOLID" || patternStr == "PHOTO_SOLID") {
     currentPattern = PATTERN_SOLID;
@@ -180,6 +326,9 @@ void setPattern(String patternStr) {
     currentPattern = PATTERN_FADE_OUT;
   }
 
+  // Clear sequence if a manual pattern is explicitly chosen
+  currentSequence = 0;
+
   Serial.printf("[KING LIGHT %d] Pattern set to: %d (%s)\n", LIGHT_ID, currentPattern, patternStr.c_str());
 
   if (!lightState) {
@@ -193,12 +342,23 @@ void setLight(bool on) {
   lightState = on;
 
   if (on) {
-    updatePatternAnimation();
+    // When turning on, trigger character reveal animation across pins [0]->[1]->[2]->[3]...
+    if (currentSequence == 0) {
+      isRevealing = true;
+      revealStartTime = millis();
+      writeAll(0);
+    } else {
+      isRevealing = false;
+      updatePatternAnimation();
+    }
   } else {
+    isRevealing = false;
+    currentSequence = 0;
     writeAll(0);
   }
 
-  Serial.printf("[KING LIGHT %d] All 6 LED Channels: %s (Pattern: %d)\n", LIGHT_ID, on ? "ON" : "OFF", currentPattern);
+  Serial.printf("[KING LIGHT %d] All LED Channels: %s (Pattern: %d, Seq: %d, Revealing: %d)\n",
+                LIGHT_ID, on ? "ON" : "OFF", currentPattern, currentSequence, isRevealing);
 
   // Publish telemetry status back to app
   if (mqtt.connected()) {
@@ -226,7 +386,28 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 
   Serial.printf("[MQTT RX] Topic: %s | Msg: %s\n", topicStr.c_str(), msg.c_str());
 
-  // Check if topic is power control
+  // 1. Check if topic is sequence mode
+  if (topicStr == TOPIC_MASTER_SEQUENCE) {
+    int seqNum = msg.toInt();
+    if (seqNum >= 1 && seqNum <= 4) {
+      // Safety validation: only run sequence on this board if panel is ON
+      if (lightState) {
+        isRevealing = false;
+        currentSequence = seqNum;
+        sequenceStartTime = millis();
+        Serial.printf("[KING LIGHT %d] >>> Activated Sequence #%d (%s) <<<\n",
+                      LIGHT_ID, currentSequence, KING_SEQUENCES[currentSequence - 1].name);
+      } else {
+        Serial.printf("[KING LIGHT %d] Sequence ignored: Panel is OFF (Requires all 6 panels ON)\n", LIGHT_ID);
+      }
+    } else if (msg == "0" || msg == "OFF" || msg == "NONE" || msg == "STOP") {
+      currentSequence = 0;
+      Serial.printf("[KING LIGHT %d] Sequence Stopped.\n", LIGHT_ID);
+    }
+    return;
+  }
+
+  // 2. Check if topic is power control
   if (topicStr == TOPIC_INDIVIDUAL_POWER || topicStr == TOPIC_MASTER_ALL) {
     if (msg == "ON" || msg == "1" || msg == "TRUE") {
       setLight(true);
@@ -234,9 +415,14 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
       setLight(false);
     }
   }
-  // Check if topic is pattern mode
+  // 3. Check if topic is pattern mode
   else if (topicStr == TOPIC_MASTER_PATTERN || topicStr == TOPIC_INDIVIDUAL_PATTERN) {
-    setPattern(msg);
+    // Safety validation: only apply pattern if panel is ON
+    if (lightState) {
+      setPattern(msg);
+    } else {
+      Serial.printf("[KING LIGHT %d] Pattern ignored: Panel is OFF (Requires all 6 panels ON)\n", LIGHT_ID);
+    }
   }
 }
 
@@ -298,6 +484,10 @@ void connectMqtt() {
     // Subscribe to master pattern topic (Broadcast to all panels)
     mqtt.subscribe(TOPIC_MASTER_PATTERN);
     Serial.printf("Subscribed to: %s\n", TOPIC_MASTER_PATTERN);
+
+    // Subscribe to master sequence topic (Broadcast to all panels)
+    mqtt.subscribe(TOPIC_MASTER_SEQUENCE);
+    Serial.printf("Subscribed to: %s\n", TOPIC_MASTER_SEQUENCE);
 
     // Announce online presence (retained)
     mqtt.publish(onlineTopic.c_str(), "ONLINE", true);

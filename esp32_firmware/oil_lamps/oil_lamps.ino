@@ -5,10 +5,10 @@
 // =====================================================
 //                 WIFI + MQTT CONFIGURATION
 // =====================================================
-const char* WIFI_SSID     = "Suki";
+const char* WIFI_SSID     = "Rajin";
 const char* WIFI_PASSWORD = "12345678";
 
-const char* MQTT_HOST     = "10.132.108.117";
+const char* MQTT_HOST     = "10.201.101.117";
 const uint16_t MQTT_PORT  = 1883;
 
 const char* MQTT_CLIENT_ID = "esp32_oil_lamps_01";
