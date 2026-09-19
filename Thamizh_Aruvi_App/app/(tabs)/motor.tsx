@@ -42,7 +42,27 @@ export default function MotorScreen() {
     isRunning: false,
   });
 
+  // SFX States (Smoke on GPIO 14, Lights on GPIO 27, 18, 4)
+  const [smokeOn, setSmokeOn] = useState(false);
+  const [smokeBurstRemaining, setSmokeBurstRemaining] = useState(0);
+  const [lights, setLights] = useState<[boolean, boolean, boolean]>([false, false, false]);
+
   const debouncedSpeed = useDebounce(motorState.speed, 250);
+
+  // Smoke burst countdown timer
+  useEffect(() => {
+    if (smokeBurstRemaining <= 0) return;
+    const timer = setInterval(() => {
+      setSmokeBurstRemaining((prev) => {
+        if (prev <= 1) {
+          setSmokeOn(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [smokeBurstRemaining]);
 
   // Restore saved view mode preference
   useEffect(() => {
@@ -109,6 +129,31 @@ export default function MotorScreen() {
     );
     unsubscribeFunctions.push(powerUnsubscribe);
 
+    // Subscribe to Smoke Machine (GPIO 14)
+    const smokeUnsubscribe = FirebaseService.motor.subscribeSmoke((value) => {
+      if (value !== null) {
+        const active = value.toUpperCase() === "ON";
+        setSmokeOn(active);
+        if (!active) setSmokeBurstRemaining(0);
+      }
+    });
+    unsubscribeFunctions.push(smokeUnsubscribe);
+
+    // Subscribe to 3 Stage Light channels (GPIO 27, 18, 4)
+    for (let i = 1; i <= 3; i++) {
+      const lightUnsub = FirebaseService.motor.subscribeLight(i, (val) => {
+        if (val !== null) {
+          const on = val.toUpperCase() === "ON";
+          setLights((prev) => {
+            const next = [...prev] as [boolean, boolean, boolean];
+            next[i - 1] = on;
+            return next;
+          });
+        }
+      });
+      unsubscribeFunctions.push(lightUnsub);
+    }
+
     return () => {
       unsubscribeFunctions.forEach((unsub) => unsub());
     };
@@ -162,17 +207,25 @@ export default function MotorScreen() {
       speed: isOpening ? prev.speed || 75 : 0,
     }));
 
+    if (direction === "stop") {
+      setSmokeOn(false);
+      setSmokeBurstRemaining(0);
+      setLights([false, false, false]);
+    }
+
     try {
       // Send MQTT commands for immediate hardware control
       await Promise.all([
         publish("tamizhAruvi/motor/direction", direction),
         publish("tamizhAruvi/motor/command", direction.toUpperCase()),
-        // Also send legacy FORWARD / STOP command for maximum firmware compatibility
         ...(isOpening ? [publish("tamizhAruvi/motor/command", "FORWARD")] : []),
         ...(direction === "stop"
           ? [
               publish("tamizhAruvi/motor/speed", "0"),
               publish("tamizhAruvi/motor/command", "STOP"),
+              publish("tamizhAruvi/motor/smoke", "OFF"),
+              publish("tamizhAruvi/motor/lights/all", "OFF"),
+              publish("tamizhAruvi/system/emergency-stop", "TRIGGERED"),
             ]
           : []),
       ]);
@@ -192,11 +245,78 @@ export default function MotorScreen() {
           isOpening ? "ON" : "OFF",
         ),
         ...(direction === "stop"
-          ? [FirebaseService.setDeviceState("tamizhAruvi/motor/speed", "0")]
+          ? [
+              FirebaseService.setDeviceState("tamizhAruvi/motor/speed", "0"),
+              FirebaseService.motor.emergencyStop(),
+            ]
           : []),
       ]);
     } catch (error) {
       console.error("Failed to update motor direction:", error);
+    }
+  };
+
+  const handleSmokeBurst = async () => {
+    if (!isUIEnabled(isConnected)) return;
+    setSmokeOn(true);
+    setSmokeBurstRemaining(10);
+    try {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      await Promise.all([
+        publish("tamizhAruvi/motor/smoke", "BURST"),
+        FirebaseService.motor.setSmoke("BURST"),
+      ]);
+    } catch (e) {
+      console.error("Failed to trigger smoke burst:", e);
+    }
+  };
+
+  const handleSmokeToggle = async (on: boolean) => {
+    if (!isUIEnabled(isConnected)) return;
+    setSmokeOn(on);
+    if (!on) setSmokeBurstRemaining(0);
+    try {
+      Haptics.selectionAsync().catch(() => {});
+      await Promise.all([
+        publish("tamizhAruvi/motor/smoke", on ? "ON" : "OFF"),
+        FirebaseService.motor.setSmoke(on ? "ON" : "OFF"),
+      ]);
+    } catch (e) {
+      console.error("Failed to toggle smoke:", e);
+    }
+  };
+
+  const handleAllLightsToggle = async (on: boolean) => {
+    if (!isUIEnabled(isConnected)) return;
+    setLights([on, on, on]);
+    try {
+      Haptics.selectionAsync().catch(() => {});
+      await Promise.all([
+        publish("tamizhAruvi/motor/lights/all", on ? "ON" : "OFF"),
+        FirebaseService.motor.setLightsAll(on ? "ON" : "OFF"),
+      ]);
+    } catch (e) {
+      console.error("Failed to toggle all lights:", e);
+    }
+  };
+
+  const handleLightToggle = async (index: 1 | 2 | 3) => {
+    if (!isUIEnabled(isConnected)) return;
+    const current = lights[index - 1];
+    const next = !current;
+    setLights((prev) => {
+      const copy = [...prev] as [boolean, boolean, boolean];
+      copy[index - 1] = next;
+      return copy;
+    });
+    try {
+      Haptics.selectionAsync().catch(() => {});
+      await Promise.all([
+        publish(`tamizhAruvi/motor/lights/${index}`, next ? "ON" : "OFF"),
+        FirebaseService.motor.setLight(index, next ? "ON" : "OFF"),
+      ]);
+    } catch (e) {
+      console.error(`Failed to toggle light ${index}:`, e);
     }
   };
 
@@ -333,24 +453,261 @@ export default function MotorScreen() {
               disabled={!isUIEnabled(isConnected)}
             />
 
+            {/* Stage SFX Card (Smoke Machine & Stage Lights) */}
+            <View style={styles.sfxCard}>
+              <View style={styles.sfxCardHeaderRow}>
+                <View style={styles.sfxTitleWithIcon}>
+                  <Ionicons name="sparkles" size={16} color="#d97706" />
+                  <Text style={styles.sfxCardTitle}>Stage FX Controls</Text>
+                </View>
+                <View style={styles.sfxHeaderBadge}>
+                  <Text style={styles.sfxHeaderBadgeText}>AUX RELAYS</Text>
+                </View>
+              </View>
+
+              {/* 1. Smoke / Fog Machine Module (GPIO 14) */}
+              <View style={styles.sfxModuleBox}>
+                <View style={styles.moduleHeaderRow}>
+                  <View style={styles.moduleTitleRow}>
+                    <Ionicons
+                      name="cloudy"
+                      size={15}
+                      color={smokeOn ? "#d97706" : "#64748b"}
+                    />
+                    <Text style={styles.moduleTitle}>Fog Machine</Text>
+                    <View style={styles.pinTag}>
+                      <Text style={styles.pinTagText}>GPIO 14</Text>
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.sfxStatusBadge,
+                      { backgroundColor: smokeOn ? "#fef3c7" : "#f1f5f9" },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.sfxStatusDot,
+                        { backgroundColor: smokeOn ? "#d97706" : "#94a3b8" },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.sfxStatusBadgeText,
+                        { color: smokeOn ? "#b45309" : "#64748b" },
+                      ]}
+                    >
+                      {smokeBurstRemaining > 0
+                        ? `BURST: ${smokeBurstRemaining}s`
+                        : smokeOn
+                        ? "ACTIVE"
+                        : "READY"}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Symmetrical Dual Action Buttons */}
+                <View style={styles.sfxButtonsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.sfxBurstBtn,
+                      smokeBurstRemaining > 0 && styles.sfxBurstBtnActive,
+                      !isUIEnabled(isConnected) && styles.buttonDisabled,
+                    ]}
+                    onPress={handleSmokeBurst}
+                    disabled={!isUIEnabled(isConnected)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name="timer-outline"
+                      size={16}
+                      color={smokeBurstRemaining > 0 ? "#ffffff" : "#d97706"}
+                    />
+                    <Text
+                      style={[
+                        styles.sfxBurstBtnText,
+                        smokeBurstRemaining > 0 && styles.sfxBurstBtnTextActive,
+                      ]}
+                    >
+                      {smokeBurstRemaining > 0
+                        ? `Fogging ${smokeBurstRemaining}s...`
+                        : "10s Fog Burst"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.sfxToggleBtn,
+                      smokeOn && smokeBurstRemaining === 0 && styles.sfxToggleBtnActive,
+                      !isUIEnabled(isConnected) && styles.buttonDisabled,
+                    ]}
+                    onPress={() => handleSmokeToggle(!smokeOn)}
+                    disabled={!isUIEnabled(isConnected)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name="power"
+                      size={15}
+                      color={smokeOn && smokeBurstRemaining === 0 ? "#ffffff" : "#475569"}
+                    />
+                    <Text
+                      style={[
+                        styles.sfxToggleBtnText,
+                        smokeOn && smokeBurstRemaining === 0 && styles.sfxToggleBtnTextActive,
+                      ]}
+                    >
+                      {smokeOn && smokeBurstRemaining === 0 ? "Fog: ON (Stop)" : "Continuous ON"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* 2. Stage Lights Module (GPIO 27, 18, 4) */}
+              <View style={[styles.sfxModuleBox, { marginTop: 10 }]}>
+                <View style={styles.moduleHeaderRow}>
+                  <View style={styles.moduleTitleRow}>
+                    <Ionicons
+                      name="sunny"
+                      size={15}
+                      color={lights.some(Boolean) ? "#d97706" : "#64748b"}
+                    />
+                    <Text style={styles.moduleTitle}>Stage Spotlights</Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.allLightsBtn,
+                      lights.every(Boolean) ? styles.allLightsBtnOn : styles.allLightsBtnOff,
+                      !isUIEnabled(isConnected) && styles.buttonDisabled,
+                    ]}
+                    onPress={() => handleAllLightsToggle(!lights.every(Boolean))}
+                    disabled={!isUIEnabled(isConnected)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name={lights.every(Boolean) ? "flash" : "flash-outline"}
+                      size={12}
+                      color={lights.every(Boolean) ? "#b45309" : "#64748b"}
+                    />
+                    <Text
+                      style={[
+                        styles.allLightsBtnText,
+                        { color: lights.every(Boolean) ? "#b45309" : "#475569" },
+                      ]}
+                    >
+                      {lights.every(Boolean) ? "ALL LIGHTS ON" : "ALL OFF"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* 3 Compact Symmetrical Spotlight Buttons */}
+                <View style={styles.lightChannelsRow}>
+                  {[
+                    { id: 1, pin: 27, label: "Spot 1" },
+                    { id: 2, pin: 18, label: "Spot 2" },
+                    { id: 3, pin: 4, label: "Spot 3" },
+                  ].map((item) => {
+                    const isOn = lights[item.id - 1];
+                    return (
+                      <TouchableOpacity
+                        key={item.id}
+                        style={[
+                          styles.lightPill,
+                          isOn ? styles.lightPillActive : styles.lightPillInactive,
+                          !isUIEnabled(isConnected) && styles.buttonDisabled,
+                        ]}
+                        onPress={() => handleLightToggle(item.id as 1 | 2 | 3)}
+                        disabled={!isUIEnabled(isConnected)}
+                        activeOpacity={0.8}
+                      >
+                        <View style={styles.lightPillTopRow}>
+                          <View
+                            style={[
+                              styles.lightDot,
+                              { backgroundColor: isOn ? "#d97706" : "#cbd5e1" },
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.lightPinLabel,
+                              { color: isOn ? "#b45309" : "#94a3b8" },
+                            ]}
+                          >
+                            P{item.pin}
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name={isOn ? "bulb" : "bulb-outline"}
+                          size={18}
+                          color={isOn ? "#d97706" : "#94a3b8"}
+                          style={{ marginVertical: 3 }}
+                        />
+                        <Text
+                          style={[
+                            styles.lightPillName,
+                            { color: isOn ? "#0f172a" : "#64748b" },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.label}
+                        </Text>
+                        <View
+                          style={[
+                            styles.lightStatusBadge,
+                            { backgroundColor: isOn ? "#fef3c7" : "#e2e8f0" },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.lightStatusBadgeText,
+                              { color: isOn ? "#b45309" : "#64748b" },
+                            ]}
+                          >
+                            {isOn ? "ON" : "OFF"}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+
             {/* Unified Launch Rig Telemetry & Network Card */}
             <SingleNodeTelemetryCard
-              title="Launch Rig Telemetry & Network"
+              title="Launch Rig"
               deviceName="Book Reveal Winch Driver"
               isOnline={isMotorOnline}
               topic="tamizhAruvi/motor/online"
               icon="rocket-outline"
-              subtitle="Direct ESP32 H-Bridge Motor Rig Controller"
+              subtitle="ESP32 Multi-Pin Rig: Motor (P26), Smoke (P14), Lights (P27,18,4)"
               extraRows={[
                 {
-                  label: "Rig State",
-                  value: motorState.isRunning ? "OPENING / RUNNING" : "STOPPED / IDLE",
+                  label: "Motor Rig",
+                  value: motorState.isRunning ? "FORWARD / RUNNING (P26)" : "STOPPED / IDLE (P26)",
                   color: motorState.isRunning ? "#059669" : "#64748b",
                   bold: true,
                 },
                 {
                   label: "Target Speed",
                   value: motorState.isRunning ? `${motorState.speed || 75}%` : "0% (IDLE)",
+                  bold: true,
+                },
+                {
+                  label: "Smoke Machine",
+                  value: smokeOn
+                    ? smokeBurstRemaining > 0
+                      ? `BURST ACTIVE: ${smokeBurstRemaining}s (P14)`
+                      : "ACTIVE (P14)"
+                    : "OFF (P14)",
+                  color: smokeOn ? "#d97706" : "#64748b",
+                  bold: true,
+                },
+                {
+                  label: "Stage Lights",
+                  value: `${lights.filter(Boolean).length} / 3 Active (P27, P18, P4)`,
+                  color: lights.some(Boolean) ? "#f59e0b" : "#64748b",
                   bold: true,
                 },
                 {
@@ -566,6 +923,249 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     color: "#0f172a",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
+
+  // SFX Card Styles
+  sfxCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  sfxCardHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  sfxTitleWithIcon: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  sfxCardTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#0f172a",
+    letterSpacing: -0.2,
+  },
+  sfxHeaderBadge: {
+    backgroundColor: "#fef3c7",
+    borderWidth: 1,
+    borderColor: "#fde68a",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  sfxHeaderBadgeText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#b45309",
+    letterSpacing: 0.5,
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  sfxModuleBox: {
+    backgroundColor: "#f8fafc",
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#f1f5f9",
+  },
+  moduleHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  moduleTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  moduleTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1e293b",
+  },
+  pinTag: {
+    backgroundColor: "#e2e8f0",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginLeft: 2,
+  },
+  pinTagText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#475569",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  sfxStatusBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    gap: 5,
+  },
+  sfxStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  sfxStatusBadgeText: {
+    fontSize: 10,
+    fontWeight: "800",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  sfxButtonsRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  sfxBurstBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#f59e0b",
+    paddingVertical: 10,
+    borderRadius: 10,
+    shadowColor: "#f59e0b",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  sfxBurstBtnActive: {
+    backgroundColor: "#d97706",
+    borderColor: "#b45309",
+    shadowOpacity: 0.25,
+  },
+  sfxBurstBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#b45309",
+  },
+  sfxBurstBtnTextActive: {
+    color: "#ffffff",
+  },
+  sfxToggleBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  sfxToggleBtnActive: {
+    backgroundColor: "#059669",
+    borderColor: "#047857",
+  },
+  sfxToggleBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  sfxToggleBtnTextActive: {
+    color: "#ffffff",
+  },
+  allLightsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  allLightsBtnOn: {
+    backgroundColor: "#fef3c7",
+    borderColor: "#fde68a",
+  },
+  allLightsBtnOff: {
+    backgroundColor: "#ffffff",
+    borderColor: "#e2e8f0",
+  },
+  allLightsBtnText: {
+    fontSize: 10,
+    fontWeight: "800",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  lightChannelsRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  lightPill: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    borderWidth: 1.5,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  lightPillActive: {
+    backgroundColor: "#fffbeb",
+    borderColor: "#f59e0b",
+    shadowColor: "#f59e0b",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  lightPillInactive: {
+    backgroundColor: "#ffffff",
+    borderColor: "#e2e8f0",
+  },
+  lightPillTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 2,
+  },
+  lightDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  lightPinLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  lightPillName: {
+    fontSize: 12,
+    fontWeight: "700",
+    marginBottom: 4,
+    textAlign: "center",
+  },
+  lightStatusBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+  },
+  lightStatusBadgeText: {
+    fontSize: 9,
+    fontWeight: "800",
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
 });

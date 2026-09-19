@@ -412,15 +412,40 @@ export const FirebaseService = {
     setPower: (state: "ON" | "OFF") =>
       FirebaseService.setDeviceState("tamizhAruvi/motor/power", state),
 
-    emergencyStop: () =>
+    emergencyStop: () => {
       FirebaseService.setDeviceState(
-        "tamizhAruvi/system/emergency_stop",
+        "tamizhAruvi/system/emergency-stop",
         "TRIGGERED",
-      ),
+      );
+      FirebaseService.setDeviceState("tamizhAruvi/motor/command", "STOP");
+      FirebaseService.setDeviceState("tamizhAruvi/motor/smoke", "OFF");
+      FirebaseService.setDeviceState("tamizhAruvi/motor/lights/all", "OFF");
+    },
 
     subscribeSpeed: (callback: (speed: string | null) => void) =>
       FirebaseService.subscribeToDeviceState(
         "tamizhAruvi/motor/speed",
+        callback,
+      ),
+
+    setSmoke: (cmd: "BURST" | "ON" | "OFF") =>
+      FirebaseService.setDeviceState("tamizhAruvi/motor/smoke", cmd),
+
+    subscribeSmoke: (callback: (state: string | null) => void) =>
+      FirebaseService.subscribeToDeviceState(
+        "tamizhAruvi/motor/smoke/status",
+        callback,
+      ),
+
+    setLightsAll: (state: "ON" | "OFF") =>
+      FirebaseService.setDeviceState("tamizhAruvi/motor/lights/all", state),
+
+    setLight: (id: number, state: "ON" | "OFF") =>
+      FirebaseService.setDeviceState(`tamizhAruvi/motor/lights/${id}`, state),
+
+    subscribeLight: (id: number, callback: (state: string | null) => void) =>
+      FirebaseService.subscribeToDeviceState(
+        `tamizhAruvi/motor/lights/${id}/status`,
         callback,
       ),
   },
