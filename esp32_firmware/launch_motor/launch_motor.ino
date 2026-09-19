@@ -16,74 +16,185 @@ const char* MQTT_CLIENT_ID = "esp32_launch_motor_01";
 // =====================================================
 //                     MQTT TOPICS
 // =====================================================
-const char* TOPIC_COMMAND   = "tamizhAruvi/motor/command";    // "OPEN", "STOP", "FORWARD"
-const char* TOPIC_DIRECTION = "tamizhAruvi/motor/direction";  // "open", "stop"
+// Published & Subscribed topics (tamizhAruvi namespace)
+const char* TOPIC_COMMAND   = "tamizhAruvi/motor/command";    // "OPEN", "FORWARD", "REVERSE", "STOP"
+const char* TOPIC_DIRECTION = "tamizhAruvi/motor/direction";  // "open", "forward", "reverse", "stop"
 const char* TOPIC_POWER     = "tamizhAruvi/motor/power";      // "ON", "OFF"
-const char* TOPIC_SPEED     = "tamizhAruvi/motor/speed";      // 0 - 100%
-const char* TOPIC_STATUS    = "tamizhAruvi/motor/status";     // "RUNNING", "STOPPED", "ONLINE"
+const char* TOPIC_SPEED     = "tamizhAruvi/motor/speed";      // "0" - "100" (Percent)
+const char* TOPIC_STATUS    = "tamizhAruvi/motor/status";     // "ONLINE", "RUNNING", "STOPPED", "OFFLINE"
+const char* TOPIC_TIMEOUT   = "tamizhAruvi/motor/timeout";    // Auto-stop run duration in ms (0 = continuous)
 
 // =====================================================
-//                 PIN DEFINITIONS (L298N)
+//              HARDWARE WIRING (NodeMCU ESP-32S)
 // =====================================================
-// Connect to L298N IN1 and IN2
-#define MOTOR_IN1 27
-#define MOTOR_IN2 33
-
-// Optional: If you use L298N ENA for PWM speed control, set pin here
-// #define MOTOR_ENA 14 
+// Connect your wires to these exact pins labeled on your board:
+// Red Wire    ---> Pin labeled 'P27' (GPIO 27) -> L298N IN1
+// Orange Wire ---> Pin labeled 'P26' (GPIO 26) -> L298N IN2
+// Green Wire  ---> Pin labeled 'GND'           -> L298N GND (Common Ground)
+//
+// SPEED CONTROL:
+// Keep the jumper ON the ENA header on L298N.
+// Speed is controlled smoothly via PWM directly on IN1 / IN2.
+#define MOTOR_IN1 25
+#define MOTOR_IN2 26
 
 // =====================================================
 //               TIMING & SAFETY CONFIG
 // =====================================================
-// Set motor run duration in milliseconds (5000 = 5 seconds)
-// Set to 0 if you want the motor to run continuously until the STOP button is pressed
-const unsigned long MOTOR_RUN_TIMEOUT = 5000; 
+// Default motor run duration in milliseconds (5000 = 5 seconds)
+// Set to 0 if you want the motor to run continuously until the STOP button is pressed.
+// Can also be updated dynamically via MQTT topic "tamizhAruvi/motor/timeout".
+unsigned long motorRunDuration = 5000;
 
 // =====================================================
 //                      STATE
 // =====================================================
+enum MotorDirection {
+  MOTOR_STOP = 0,
+  MOTOR_OPEN = 1,    // Forward / Curtain opening
+  MOTOR_CLOSE = 2    // Reverse / Curtain closing
+};
+
+MotorDirection currentDirection = MOTOR_STOP;
 bool motorRunning = false;
 unsigned long motorStartTime = 0;
-int motorSpeed = 75; // Default speed percent (0 - 100)
+int motorSpeed = 75; // Default speed percentage (0 - 100)
 
 unsigned long lastMqttAttempt = 0;
+unsigned long lastHeartbeat = 0;
 
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
+// Convert speed percentage (0-100) to 8-bit PWM value (0-255)
+int getPwmDuty() {
+  int pct = constrain(motorSpeed, 0, 100);
+  return map(pct, 0, 100, 0, 255);
+}
+
 // =====================================================
-//                  MOTOR FUNCTIONS
+//                  MOTOR HARDWARE DRIVER
+// =====================================================
+void applyMotorHardware(MotorDirection dir, int speedPercent) {
+  int pwm = map(constrain(speedPercent, 0, 100), 0, 100, 0, 255);
+
+  if (dir == MOTOR_STOP || pwm == 0) {
+    // Both inputs LOW -> Coast / Fast stop
+    analogWrite(MOTOR_IN1, 0);
+    digitalWrite(MOTOR_IN1, LOW);
+    analogWrite(MOTOR_IN2, 0);
+    digitalWrite(MOTOR_IN2, LOW);
+#ifdef MOTOR_ENA
+    analogWrite(MOTOR_ENA, 0);
+    digitalWrite(MOTOR_ENA, LOW);
+#endif
+  } else if (dir == MOTOR_OPEN) {
+    // Forward / Open
+#ifdef MOTOR_ENA
+    digitalWrite(MOTOR_IN1, HIGH);
+    digitalWrite(MOTOR_IN2, LOW);
+    analogWrite(MOTOR_ENA, pwm);
+#else
+    analogWrite(MOTOR_IN1, pwm);
+    digitalWrite(MOTOR_IN2, LOW);
+#endif
+  } else if (dir == MOTOR_CLOSE) {
+    // Reverse / Close
+#ifdef MOTOR_ENA
+    digitalWrite(MOTOR_IN1, LOW);
+    digitalWrite(MOTOR_IN2, HIGH);
+    analogWrite(MOTOR_ENA, pwm);
+#else
+    digitalWrite(MOTOR_IN1, LOW);
+    analogWrite(MOTOR_IN2, pwm);
+#endif
+  }
+}
+
+// =====================================================
+//                  MOTOR HIGH-LEVEL CONTROL
 // =====================================================
 
 // Stop motor immediately
 void stopMotor() {
-  digitalWrite(MOTOR_IN1, LOW);
-  digitalWrite(MOTOR_IN2, LOW);
-
+  currentDirection = MOTOR_STOP;
   motorRunning = false;
+  applyMotorHardware(MOTOR_STOP, 0);
 
   Serial.println("[MOTOR] State: STOPPED");
 
   if (mqtt.connected()) {
     mqtt.publish(TOPIC_STATUS, "STOPPED", true);
     mqtt.publish(TOPIC_POWER, "OFF", true);
+    mqtt.publish(TOPIC_DIRECTION, "stop", true);
   }
 }
 
-// Run motor in OPEN direction
+// Run motor in OPEN (Forward) direction
 void openMotor() {
-  Serial.println("[MOTOR] State: OPEN / RUNNING");
+  // If already opening, DO NOT reset the 5-second timer!
+  if (motorRunning && currentDirection == MOTOR_OPEN) {
+    return;
+  }
 
-  // Set direction forward / open
-  digitalWrite(MOTOR_IN1, HIGH);
-  digitalWrite(MOTOR_IN2, LOW);
-
+  currentDirection = MOTOR_OPEN;
   motorRunning = true;
   motorStartTime = millis();
+
+  // If speed was set to 0, use safe default 75%
+  if (motorSpeed <= 0) {
+    motorSpeed = 75;
+  }
+
+  applyMotorHardware(MOTOR_OPEN, motorSpeed);
+
+  Serial.printf("[MOTOR] State: OPEN / RUNNING (Speed: %d%% | PWM: %d | Timeout: %lu ms)\n",
+                motorSpeed, getPwmDuty(), motorRunDuration);
 
   if (mqtt.connected()) {
     mqtt.publish(TOPIC_STATUS, "RUNNING", true);
     mqtt.publish(TOPIC_POWER, "ON", true);
+    mqtt.publish(TOPIC_DIRECTION, "open", true);
+  }
+}
+
+// Run motor in CLOSE (Reverse) direction
+void closeMotor() {
+  if (motorRunning && currentDirection == MOTOR_CLOSE) {
+    return;
+  }
+
+  currentDirection = MOTOR_CLOSE;
+  motorRunning = true;
+  motorStartTime = millis();
+
+  if (motorSpeed <= 0) {
+    motorSpeed = 75;
+  }
+
+  applyMotorHardware(MOTOR_CLOSE, motorSpeed);
+
+  Serial.printf("[MOTOR] State: CLOSE / REVERSE (Speed: %d%% | PWM: %d | Timeout: %lu ms)\n",
+                motorSpeed, getPwmDuty(), motorRunDuration);
+
+  if (mqtt.connected()) {
+    mqtt.publish(TOPIC_STATUS, "RUNNING", true);
+    mqtt.publish(TOPIC_POWER, "ON", true);
+    mqtt.publish(TOPIC_DIRECTION, "reverse", true);
+  }
+}
+
+// Update speed while running (or set preset)
+void setSpeed(int newSpeed) {
+  motorSpeed = constrain(newSpeed, 0, 100);
+  Serial.printf("[MOTOR] Speed updated to: %d%%\n", motorSpeed);
+
+  if (motorRunning) {
+    if (motorSpeed == 0) {
+      stopMotor();
+    } else {
+      applyMotorHardware(currentDirection, motorSpeed);
+    }
   }
 }
 
@@ -91,11 +202,12 @@ void openMotor() {
 void updateMotorTimeout() {
   if (!motorRunning) return;
 
-  // If MOTOR_RUN_TIMEOUT is set to 0, it runs until user presses STOP
-  if (MOTOR_RUN_TIMEOUT > 0) {
-    unsigned long now = millis();
-    if (now - motorStartTime >= MOTOR_RUN_TIMEOUT) {
-      Serial.printf("[MOTOR] Timeout reached (%lu ms). Auto-stopping.\n", MOTOR_RUN_TIMEOUT);
+  // If motorRunDuration is 0, motor runs indefinitely until user presses STOP
+  if (motorRunDuration > 0) {
+    unsigned long elapsed = millis() - motorStartTime;
+    if (elapsed >= motorRunDuration) {
+      Serial.printf("[MOTOR] Auto-stop timer reached (%lu ms elapsed >= %lu ms limit). Halting motor safely!\n",
+                    elapsed, motorRunDuration);
       stopMotor();
     }
   }
@@ -116,50 +228,41 @@ String normalizePayload(byte* payload, unsigned int length) {
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   String topicStr = String(topic);
   String msg = normalizePayload(payload, length);
-
-  Serial.print("[MQTT RX] Topic: ");
-  Serial.print(topicStr);
-  Serial.print(" | Payload: ");
-  Serial.println(msg);
-
   String upperMsg = msg;
   upperMsg.toUpperCase();
 
-  // ================= 1. COMMAND TOPIC =================
-  if (topicStr == TOPIC_COMMAND) {
+  Serial.printf("[MQTT RX] %s -> %s\n", topicStr.c_str(), msg.c_str());
+
+  // ================= 1. EMERGENCY STOP =================
+  if (topicStr.indexOf("emergency-stop") >= 0) {
+    Serial.println("[SAFETY] EMERGENCY STOP TRIGGERED!");
+    stopMotor();
+    return;
+  }
+
+  // ================= 2. COMMAND TOPIC =================
+  if (topicStr.endsWith("/motor/command")) {
     if (upperMsg == "OPEN" || upperMsg == "FORWARD") {
       openMotor();
-    } else if (upperMsg == "STOP") {
+    } else if (upperMsg == "CLOSE" || upperMsg == "REVERSE" || upperMsg == "BACKWARD") {
+      closeMotor();
+    } else if (upperMsg == "STOP" || upperMsg == "HALT" || upperMsg == "OFF") {
       stopMotor();
     }
   }
 
-  // ================= 2. DIRECTION TOPIC =================
-  else if (topicStr == TOPIC_DIRECTION) {
-    if (upperMsg == "OPEN" || upperMsg == "FORWARD") {
-      openMotor();
-    } else if (upperMsg == "STOP") {
-      stopMotor();
-    }
-  }
-
-  // ================= 3. POWER TOPIC =================
-  else if (topicStr == TOPIC_POWER) {
-    if (upperMsg == "ON" || upperMsg == "1" || upperMsg == "TRUE") {
-      openMotor();
-    } else if (upperMsg == "OFF" || upperMsg == "0" || upperMsg == "FALSE") {
-      stopMotor();
-    }
-  }
-
-  // ================= 4. SPEED TOPIC =================
-  else if (topicStr == TOPIC_SPEED) {
+  // ================= 3. SPEED TOPIC =================
+  else if (topicStr.endsWith("/motor/speed")) {
     int parsedSpeed = msg.toInt();
-    motorSpeed = constrain(parsedSpeed, 0, 100);
-    Serial.printf("[MOTOR] Speed set to: %d%%\n", motorSpeed);
+    setSpeed(parsedSpeed);
+  }
 
-    if (motorSpeed == 0 && motorRunning) {
-      stopMotor();
+  // ================= 4. TIMEOUT TOPIC =================
+  else if (topicStr.endsWith("/motor/timeout") || topicStr.endsWith("/motor/duration")) {
+    long parsedTimeout = msg.toInt();
+    if (parsedTimeout >= 0) {
+      motorRunDuration = (unsigned long)parsedTimeout;
+      Serial.printf("[MOTOR] Auto-stop duration configured: %lu ms (0 = infinite)\n", motorRunDuration);
     }
   }
 }
@@ -170,25 +273,24 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) return;
 
-  Serial.print("Connecting to WiFi: ");
-  Serial.println(WIFI_SSID);
+  Serial.printf("Connecting to WiFi '%s'...", WIFI_SSID);
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+  while (WiFi.status() != WL_CONNECTED && attempts < 25) {
     delay(500);
     Serial.print(".");
     attempts++;
   }
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.println();
-    Serial.print("WiFi Connected! IP Address: ");
+    Serial.println("\nWiFi Connected!");
+    Serial.print("IP Address: ");
     Serial.println(WiFi.localIP());
   } else {
-    Serial.println("\nWiFi connection failed! Will retry in main loop.");
+    Serial.println("\nWiFi connection failed. Will retry in background loop.");
   }
 }
 
@@ -202,23 +304,27 @@ void connectMqtt() {
   if (now - lastMqttAttempt < 3000) return;
   lastMqttAttempt = now;
 
-  Serial.print("Connecting to MQTT Broker (");
-  Serial.print(MQTT_HOST);
-  Serial.print(")... ");
+  Serial.printf("Connecting to MQTT Broker [%s:%d] as '%s'...\n", MQTT_HOST, MQTT_PORT, MQTT_CLIENT_ID);
 
-  if (mqtt.connect(MQTT_CLIENT_ID)) {
-    Serial.println("CONNECTED!");
+  // Connect with Last Will & Testament (LWT) -> if disconnected, broker marks OFFLINE
+  if (mqtt.connect(MQTT_CLIENT_ID, "tamizhAruvi/motor/online", 1, true, "OFFLINE")) {
+    Serial.println("MQTT Connected successfully!");
 
-    // Subscribe to all Launch Motor control topics
-    mqtt.subscribe("tamizhAruvi/motor/#");
+    // Subscribe ONLY to command & control input topics (NO wildcard # to prevent echo loops)
+    mqtt.subscribe("tamizhAruvi/motor/command");
+    mqtt.subscribe("tamizhAruvi/motor/speed");
+    mqtt.subscribe("tamizhAruvi/motor/timeout");
+    mqtt.subscribe("kirus-108lights/motor/command");
+    mqtt.subscribe("tamizhAruvi/system/emergency-stop");
+    mqtt.subscribe("kirus-108lights/system/emergency-stop");
 
-    // Publish online status
+    // Announce online status (retained)
+    mqtt.publish("tamizhAruvi/motor/online", "ONLINE", true);
     mqtt.publish(TOPIC_STATUS, "ONLINE", true);
 
-    Serial.println("Subscribed to tamizhAruvi/motor/#");
+    Serial.println("Subscribed to motor commands and safety triggers.");
   } else {
-    Serial.print("FAILED! Return code = ");
-    Serial.println(mqtt.state());
+    Serial.printf("MQTT connection failed! rc = %d. Will retry.\n", mqtt.state());
   }
 }
 
@@ -230,46 +336,57 @@ void setup() {
   delay(500);
 
   Serial.println("\n=================================");
-  Serial.println("  Thamizharuvi Launch Motor Rig  ");
+  Serial.println("   Thamizharuvi 2026 Launch Motor");
+  Serial.println("   Book Reveal Rig ESP32 Driver  ");
   Serial.println("=================================");
 
-  // Setup motor pins
+  // Initialize motor control pins
   pinMode(MOTOR_IN1, OUTPUT);
   pinMode(MOTOR_IN2, OUTPUT);
+#ifdef MOTOR_ENA
+  pinMode(MOTOR_ENA, OUTPUT);
+#endif
 
-  // Initialize motor in STOP state
+  // Force motor to STOP at boot
   stopMotor();
 
-  // Connect to Network
+  // Connect Network & MQTT
   connectWiFi();
 
-  // Configure MQTT
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMqttMessage);
   mqtt.setKeepAlive(30);
 
   connectMqtt();
 
-  Serial.println("Launch Motor ESP32 Initialization Complete.");
+  Serial.println("Launch Motor Controller ready.");
 }
 
 // =====================================================
 //                     MAIN LOOP
 // =====================================================
 void loop() {
-  // Maintain WiFi Connection
+  // Reconnect WiFi if disconnected
   if (WiFi.status() != WL_CONNECTED) {
     connectWiFi();
   }
 
-  // Maintain MQTT Connection
+  // Reconnect MQTT if disconnected
   if (!mqtt.connected()) {
     connectMqtt();
   }
 
-  // Process incoming MQTT messages
   mqtt.loop();
 
-  // Check auto-stop timer
+  // Non-blocking auto-stop timer check
   updateMotorTimeout();
+
+  // Periodic heartbeat every 15 seconds
+  unsigned long now = millis();
+  if (now - lastHeartbeat >= 15000) {
+    lastHeartbeat = now;
+    if (mqtt.connected()) {
+      mqtt.publish("tamizhAruvi/motor/heartbeat", motorRunning ? "RUNNING" : "STANDBY");
+    }
+  }
 }

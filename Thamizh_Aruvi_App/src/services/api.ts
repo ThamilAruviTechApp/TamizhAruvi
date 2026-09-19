@@ -36,3 +36,10 @@ export const addStatusListener = (
 ): (() => void) => {
   return mqttProvider.addStatusListener(listener);
 };
+
+export const subscribe = (
+  topic: string,
+  listener: (topic: string, message: string) => void,
+): (() => void) => {
+  return mqttProvider.subscribe(topic, listener);
+};

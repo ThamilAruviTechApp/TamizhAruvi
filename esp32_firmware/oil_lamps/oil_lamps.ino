@@ -217,8 +217,12 @@ void connectMqtt() {
 
   Serial.print("Connecting MQTT... ");
 
-  if (mqtt.connect(MQTT_CLIENT_ID)) {
+  // Connect with Last Will & Testament (LWT) -> broker publishes OFFLINE if connection drops
+  if (mqtt.connect(MQTT_CLIENT_ID, "tamizhAruvi/lamps/online", 1, true, "OFFLINE")) {
     Serial.println("CONNECTED!");
+
+    // Announce online presence (retained)
+    mqtt.publish("tamizhAruvi/lamps/online", "ONLINE", true);
 
     // Subscribe to Brightness topics
     mqtt.subscribe("kirus-108lights/lamps/brightness");

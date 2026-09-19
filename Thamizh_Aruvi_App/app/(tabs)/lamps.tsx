@@ -1,7 +1,9 @@
 import { BrightnessSlider } from "@/src/components/BrightnessSlider";
 import { LampButton } from "@/src/components/LampButton";
+import { SingleNodeTelemetryCard } from "@/src/components/NodeTelemetryCard";
 import { useConnection } from "@/src/context/ConnectionContext";
 import { useDebounce } from "@/src/hooks/useDebounce";
+import { useSingleDevicePresence } from "@/src/hooks/useDevicePresence";
 import { publish } from "@/src/services/api";
 import { FirebaseService } from "@/src/services/firebase";
 import { isUIEnabled } from "@/src/utils/devConfig";
@@ -33,6 +35,7 @@ const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export default function OilLampsScreen() {
   const { isConnected } = useConnection();
+  const isLampOnline = useSingleDevicePresence("tamizhAruvi/lamps/online");
 
   const [viewMode, setViewMode] = useState<"guest" | "team">("guest");
   const [lamps, setLamps] = useState<LampState[]>(
@@ -486,27 +489,28 @@ export default function OilLampsScreen() {
               />
             </View>
 
-            {/* Status Card for Team */}
-            <View style={styles.statusCard}>
-              <Text style={styles.statusTitle}>Lamp Array Telemetry</Text>
-              <View style={styles.statusInfoRow}>
-                <Text style={styles.statusLabel}>Active Flames</Text>
-                <Text style={styles.statusValBold}>
-                  {lamps.filter((lamp) => lamp.isOn).length} of 9 Lit
-                </Text>
-              </View>
-              <View style={styles.statusInfoRow}>
-                <Text style={styles.statusLabel}>Network Mesh</Text>
-                <Text
-                  style={[
-                    styles.statusValBold,
-                    { color: isConnected ? "#059669" : "#e11d48" },
-                  ]}
-                >
-                  {isConnected ? "Connected" : "Disconnected"}
-                </Text>
-              </View>
-            </View>
+            {/* Unified Lamp Telemetry & Hardware Link Card */}
+            <SingleNodeTelemetryCard
+              title="Lamp Telemetry & Network"
+              deviceName="9-Oil Lamps ESP32 Driver"
+              isOnline={isLampOnline}
+              topic="tamizhAruvi/lamps/online"
+              icon="flame-outline"
+              subtitle="Direct ESP32 PWM driver for 9 ceremonial flames"
+              extraRows={[
+                {
+                  label: "Active Flames",
+                  value: `${lamps.filter((lamp) => lamp.isOn).length} of 9 Lit`,
+                  bold: true,
+                },
+                {
+                  label: "Network Mesh",
+                  value: isConnected ? "Connected" : "Disconnected",
+                  color: isConnected ? "#059669" : "#e11d48",
+                  bold: true,
+                },
+              ]}
+            />
           </>
         )}
       </ScrollView>

@@ -1,5 +1,7 @@
+import { MultiNodeTelemetryCard } from '@/src/components/NodeTelemetryCard';
 import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
 import { useConnection } from '@/src/context/ConnectionContext';
+import { useKingPanelsPresence } from '@/src/hooks/useDevicePresence';
 import { publish } from '@/src/services/api';
 import { FirebaseService } from '@/src/services/firebase';
 import { isUIEnabled } from '@/src/utils/devConfig';
@@ -39,6 +41,7 @@ interface KingControlState {
 
 export default function KingControlScreen() {
   const { isConnected } = useConnection();
+  const kingPresence = useKingPanelsPresence();
   const [state, setState] = useState<KingControlState>({
     lights: Array(TOTAL_LIGHTS).fill(false),
   });
@@ -368,39 +371,26 @@ export default function KingControlScreen() {
           />
         </View>
 
-        {/* Hardware & Telemetry Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Node Telemetry & Network</Text>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Mesh Link Status</Text>
-            <View style={styles.linkStatusBadge}>
-              <View
-                style={[
-                  styles.dotSmall,
-                  { backgroundColor: isConnected ? '#059669' : '#e11d48' },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.infoValue,
-                  { color: isConnected ? '#047857' : '#be123c' },
-                ]}
-              >
-                {isConnected ? 'ONLINE (Synced)' : 'DISCONNECTED'}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Active Modules</Text>
-            <Text style={styles.infoValueBold}>
-              {activeCount} / {TOTAL_LIGHTS} Panels
-            </Text>
-          </View>
-          <View style={[styles.infoRow, { borderBottomWidth: 0 }]}>
-            <Text style={styles.infoLabel}>MQTT Channel</Text>
-            <Text style={styles.infoValueMono}>tamizhAruvi/kingcontrol/</Text>
-          </View>
-        </View>
+        {/* ESP32 Hardware Node Telemetry Card */}
+        <MultiNodeTelemetryCard
+          title="Node Telemetry & Network"
+          nodes={kingPresence.nodes}
+          totalNodes={TOTAL_LIGHTS}
+          topicPrefix="tamizhAruvi/kingcontrol/light"
+          extraRows={[
+            {
+              label: 'Mesh Link Status',
+              value: isConnected ? 'ONLINE (Synced)' : 'DISCONNECTED',
+              color: isConnected ? '#059669' : '#e11d48',
+              bold: true,
+            },
+            {
+              label: 'Active Panels (Lit)',
+              value: `${activeCount} / ${TOTAL_LIGHTS} Panels`,
+              bold: true,
+            },
+          ]}
+        />
       </ScrollView>
     </SafeAreaView>
   );

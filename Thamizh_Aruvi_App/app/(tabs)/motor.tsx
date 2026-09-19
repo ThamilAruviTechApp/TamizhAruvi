@@ -1,6 +1,8 @@
 import { MotorControls, MotorStopButton } from "@/src/components/MotorControls";
+import { SingleNodeTelemetryCard } from "@/src/components/NodeTelemetryCard";
 import { useConnection } from "@/src/context/ConnectionContext";
 import { useDebounce } from "@/src/hooks/useDebounce";
+import { useSingleDevicePresence } from "@/src/hooks/useDevicePresence";
 import { publish } from "@/src/services/api";
 import { FirebaseService } from "@/src/services/firebase";
 import { isUIEnabled } from "@/src/utils/devConfig";
@@ -31,6 +33,7 @@ const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export default function MotorScreen() {
   const { isConnected } = useConnection();
+  const isMotorOnline = useSingleDevicePresence("tamizhAruvi/motor/online");
 
   const [viewMode, setViewMode] = useState<"guest" | "team">("guest");
   const [motorState, setMotorState] = useState<MotorState>({
@@ -322,62 +325,41 @@ export default function MotorScreen() {
             />
 
             {/* Status & Telemetry Display */}
-            <View style={styles.statusCard}>
-              <View style={styles.statusHeaderRow}>
-                <Text style={styles.statusTitle}>Motor Telemetry</Text>
-                <View style={styles.telemetryBadge}>
-                  <Text style={styles.telemetryBadgeText}>LIVE SENSORS</Text>
-                </View>
-              </View>
-              <View style={styles.statusRow}>
-                <Text style={styles.statusLabel}>Drive Motion</Text>
-                <Text
-                  style={[styles.statusValBold, { textTransform: "uppercase" }]}
-                >
-                  {motorState.direction === "open" ||
-                  motorState.direction === "forward"
-                    ? "OPEN"
-                    : "STOP"}
-                </Text>
-              </View>
-              <View style={styles.statusRow}>
-                <Text style={styles.statusLabel}>Rig State</Text>
-                <Text
-                  style={[
-                    styles.statusValBold,
-                    { color: motorState.isRunning ? "#059669" : "#64748b" },
-                  ]}
-                >
-                  {motorState.isRunning ? "OPENING" : "STOPPED"}
-                </Text>
-              </View>
-              <View style={styles.statusRow}>
-                <Text style={styles.statusLabel}>Target Speed</Text>
-                <Text style={styles.statusValBold}>
-                  {motorState.isRunning
-                    ? `${motorState.speed || 75}%`
-                    : "0% (IDLE)"}
-                </Text>
-              </View>
-              <View style={styles.statusRow}>
-                <Text style={styles.statusLabel}>Network Mesh</Text>
-                <Text
-                  style={[
-                    styles.statusValBold,
-                    { color: isConnected ? "#059669" : "#e11d48" },
-                  ]}
-                >
-                  {isConnected ? "ONLINE" : "DISCONNECTED"}
-                </Text>
-              </View>
-            </View>
-
-            {/* Dedicated STOP Button Moved Below Telemetry for Team Control */}
+            {/* Dedicated STOP Button Directly Below Motor Controls */}
             <MotorStopButton
               direction={motorState.direction}
               isRunning={motorState.isRunning}
               onStop={() => handleDirectionChange("stop")}
               disabled={!isUIEnabled(isConnected)}
+            />
+
+            {/* Unified Launch Rig Telemetry & Network Card */}
+            <SingleNodeTelemetryCard
+              title="Launch Rig Telemetry & Network"
+              deviceName="Book Reveal Winch Driver"
+              isOnline={isMotorOnline}
+              topic="tamizhAruvi/motor/online"
+              icon="rocket-outline"
+              subtitle="Direct ESP32 H-Bridge Motor Rig Controller"
+              extraRows={[
+                {
+                  label: "Rig State",
+                  value: motorState.isRunning ? "OPENING / RUNNING" : "STOPPED / IDLE",
+                  color: motorState.isRunning ? "#059669" : "#64748b",
+                  bold: true,
+                },
+                {
+                  label: "Target Speed",
+                  value: motorState.isRunning ? `${motorState.speed || 75}%` : "0% (IDLE)",
+                  bold: true,
+                },
+                {
+                  label: "Network Mesh",
+                  value: isConnected ? "ONLINE (Synced)" : "DISCONNECTED",
+                  color: isConnected ? "#059669" : "#e11d48",
+                  bold: true,
+                },
+              ]}
             />
           </>
         )}

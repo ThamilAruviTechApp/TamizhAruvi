@@ -45,6 +45,8 @@ export class MQTTProvider {
   private client: MqttClient | null = null;
   private status: MqttStatus = "disconnected";
   private statusListeners: Set<(status: MqttStatus) => void> = new Set();
+  private topicListeners: Map<string, Set<(topic: string, message: string) => void>> = new Map();
+  private subscribedPatterns: Set<string> = new Set();
   private brokerUrl: string = DEFAULT_SETTINGS.brokerUrl;
   private deviceName: string = DEFAULT_SETTINGS.deviceName;
 
@@ -194,10 +196,29 @@ export class MQTTProvider {
           //console.log("MQTT connected to", this.brokerUrl, "as", clientId);
           logCache.consecutiveErrors = 0;
           this.setStatus("connected");
+
+          // Resubscribe to all active topic patterns
+          this.subscribedPatterns.forEach((pattern) => {
+            try {
+              this.client?.subscribe(pattern, { qos: 1 });
+            } catch (err) {
+              console.warn(`MQTT resubscribe error on ${pattern}:`, err);
+            }
+          });
+
           if (!resolved) {
             resolved = true;
             clearTimeout(timeoutId);
             resolve({ message: "Successfully connected to MQTT broker" });
+          }
+        });
+
+        client.on("message", (topic: string, payload: any) => {
+          try {
+            const message = payload ? payload.toString() : "";
+            this.notifyTopicListeners(topic, message);
+          } catch (err) {
+            console.error("Error processing incoming MQTT message:", err);
           }
         });
 
@@ -300,6 +321,72 @@ export class MQTTProvider {
     command: StageCommand,
   ): Promise<{ message: string }> {
     return this.publish("ta25stage/command", JSON.stringify(command));
+  }
+
+  public subscribe(
+    topicPattern: string,
+    listener: (topic: string, message: string) => void,
+  ): () => void {
+    if (!this.topicListeners.has(topicPattern)) {
+      this.topicListeners.set(topicPattern, new Set());
+    }
+    this.topicListeners.get(topicPattern)!.add(listener);
+    this.subscribedPatterns.add(topicPattern);
+
+    if (this.client && this.client.connected) {
+      try {
+        this.client.subscribe(topicPattern, { qos: 1 });
+      } catch (err) {
+        console.warn(`Failed to subscribe to ${topicPattern}:`, err);
+      }
+    }
+
+    return () => {
+      const listeners = this.topicListeners.get(topicPattern);
+      if (listeners) {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          this.topicListeners.delete(topicPattern);
+          this.subscribedPatterns.delete(topicPattern);
+          if (this.client && this.client.connected) {
+            try {
+              this.client.unsubscribe(topicPattern);
+            } catch (err) {
+              console.warn(`Failed to unsubscribe from ${topicPattern}:`, err);
+            }
+          }
+        }
+      }
+    };
+  }
+
+  private matchesTopicPattern(pattern: string, topic: string): boolean {
+    if (pattern === topic || pattern === "#") return true;
+    const patternParts = pattern.split("/");
+    const topicParts = topic.split("/");
+    for (let i = 0; i < patternParts.length; i++) {
+      if (patternParts[i] === "#") return true;
+      if (patternParts[i] === "+") {
+        if (i >= topicParts.length) return false;
+        continue;
+      }
+      if (patternParts[i] !== topicParts[i]) return false;
+    }
+    return patternParts.length === topicParts.length;
+  }
+
+  private notifyTopicListeners(topic: string, message: string): void {
+    this.topicListeners.forEach((listeners, pattern) => {
+      if (this.matchesTopicPattern(pattern, topic)) {
+        listeners.forEach((listener) => {
+          try {
+            listener(topic, message);
+          } catch (err) {
+            console.error("Error in MQTT topic listener:", err);
+          }
+        });
+      }
+    });
   }
 
   public publishTest(): void {

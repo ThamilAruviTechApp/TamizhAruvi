@@ -278,9 +278,11 @@ void connectMqtt() {
   if (now - lastMqttAttempt < 3000) return;
   lastMqttAttempt = now;
 
+  String onlineTopic = "tamizhAruvi/kingcontrol/light" + String(LIGHT_ID) + "/online";
   Serial.printf("Connecting MQTT as [%s]... ", mqttClientId.c_str());
 
-  if (mqtt.connect(mqttClientId.c_str())) {
+  // Connect with Last Will & Testament (LWT) -> broker publishes OFFLINE if connection drops
+  if (mqtt.connect(mqttClientId.c_str(), onlineTopic.c_str(), 1, true, "OFFLINE")) {
     Serial.println("CONNECTED!");
 
     // Subscribe to this specific light's topics
@@ -297,8 +299,7 @@ void connectMqtt() {
     mqtt.subscribe(TOPIC_MASTER_PATTERN);
     Serial.printf("Subscribed to: %s\n", TOPIC_MASTER_PATTERN);
 
-    // Announce online presence
-    String onlineTopic = "tamizhAruvi/kingcontrol/light" + String(LIGHT_ID) + "/online";
+    // Announce online presence (retained)
     mqtt.publish(onlineTopic.c_str(), "ONLINE", true);
   } else {
     Serial.print("FAILED! rc=");
