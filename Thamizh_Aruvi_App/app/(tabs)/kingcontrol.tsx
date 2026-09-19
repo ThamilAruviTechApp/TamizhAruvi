@@ -1,3 +1,4 @@
+import { Pattern, PatternPicker } from '@/src/components/PatternPicker';
 import { useConnection } from '@/src/context/ConnectionContext';
 import { publish } from '@/src/services/api';
 import { FirebaseService } from '@/src/services/firebase';
@@ -23,6 +24,15 @@ const GOLD_LIGHT = '#f59e0b';
 const GOLD_BG = '#fffbeb';
 const GOLD_BORDER = '#fde68a';
 
+export const KING_PATTERNS: Pattern[] = [
+  { id: '0', name: 'Solid', description: 'Solid brightness', icon: '💡' },
+  { id: '1', name: 'Breathing', description: 'Sine wave fade in/out', icon: '🌊' },
+  { id: '2', name: 'Wave', description: 'Chase effect across regions', icon: '➰' },
+  { id: '3', name: 'Pulse', description: 'Quick on/off pulses', icon: '⚡' },
+  { id: '4', name: 'Fade In', description: 'Gradual fade in', icon: '🌅' },
+  { id: '5', name: 'Fade Out', description: 'Gradual fade out', icon: '🌇' },
+];
+
 interface KingControlState {
   lights: boolean[]; // index 0 = light 1, index 5 = light 6
 }
@@ -32,9 +42,10 @@ export default function KingControlScreen() {
   const [state, setState] = useState<KingControlState>({
     lights: Array(TOTAL_LIGHTS).fill(false),
   });
+  const [pattern, setPattern] = useState<string>('0');
   const [loading, setLoading] = useState(false);
 
-  // Subscribe to real-time Firebase updates for each light
+  // Subscribe to real-time Firebase updates for each light & pattern
   useEffect(() => {
     const unsubscribers = Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
       FirebaseService.kingcontrol.subscribeLightState(i + 1, (value) => {
@@ -48,19 +59,36 @@ export default function KingControlScreen() {
       }),
     );
 
+    const unsubscribePattern = FirebaseService.kingcontrol.subscribePattern(
+      (value) => {
+        if (value !== null) {
+          setPattern(value);
+        }
+      },
+    );
+    unsubscribers.push(unsubscribePattern);
+
     // Load initial state from Firebase
     const loadInitialState = async () => {
       try {
-        const values = await Promise.all(
-          Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
-            FirebaseService.getDeviceState(
-              `tamizhAruvi/kingcontrol/light${i + 1}/power`,
+        const [values, savedPattern] = await Promise.all([
+          Promise.all(
+            Array.from({ length: TOTAL_LIGHTS }, (_, i) =>
+              FirebaseService.getDeviceState(
+                `tamizhAruvi/kingcontrol/light${i + 1}/power`,
+              ),
             ),
           ),
-        );
+          FirebaseService.getDeviceState('tamizhAruvi/kingcontrol/pattern'),
+        ]);
+
         setState({
           lights: values.map((v) => v === 'ON'),
         });
+
+        if (savedPattern) {
+          setPattern(savedPattern);
+        }
       } catch (error) {
         console.error('Failed to load initial king control state:', error);
       }
@@ -130,6 +158,19 @@ export default function KingControlScreen() {
       ]);
     } catch (error) {
       console.error(`Failed to toggle King Control Light ${index + 1}:`, error);
+    }
+  };
+
+  const handlePatternChange = async (newPattern: string) => {
+    if (!isUIEnabled(isConnected)) return;
+    setPattern(newPattern);
+    try {
+      await Promise.all([
+        FirebaseService.kingcontrol.setPattern(newPattern),
+        publish('tamizhAruvi/kingcontrol/pattern', newPattern),
+      ]);
+    } catch (error) {
+      console.error('Failed to update King Control pattern:', error);
     }
   };
 
@@ -311,6 +352,20 @@ export default function KingControlScreen() {
               );
             })}
           </View>
+        </View>
+
+        {/* Flash Pattern Mode Card */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.cardTitle}>Flash Pattern Mode</Text>
+            <Text style={styles.cardHeaderBadge}>FX ENGINE</Text>
+          </View>
+          <PatternPicker
+            patterns={KING_PATTERNS}
+            selectedPattern={pattern}
+            onSelectPattern={handlePatternChange}
+            disabled={!uiEnabled}
+          />
         </View>
 
         {/* Hardware & Telemetry Card */}

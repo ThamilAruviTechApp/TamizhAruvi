@@ -51,8 +51,8 @@ const bool ACTIVE_LOW_RELAY = false;
 // =====================================================
 bool lampStates[9] = { false, false, false, false, false, false, false, false, false };
 
-// Default brightness: 40%
-int brightnessPercent = 40;
+// Default brightness: 15%
+int brightnessPercent = 15;
 
 unsigned long lastMqttAttempt = 0;
 

@@ -48,15 +48,32 @@ const int LED_COUNT = 6;
 //                     MQTT TOPICS
 // =====================================================
 // Topics subscribed:
-// 1. tamizhAruvi/kingcontrol/light{LIGHT_ID}/power  -> Individual control
-// 2. tamizhAruvi/kingcontrol/all                  -> Master All ON / All OFF
+// 1. tamizhAruvi/kingcontrol/light{LIGHT_ID}/power    -> Individual light power
+// 2. tamizhAruvi/kingcontrol/light{LIGHT_ID}/pattern  -> Individual light pattern
+// 3. tamizhAruvi/kingcontrol/all                    -> Master All ON / All OFF
+// 4. tamizhAruvi/kingcontrol/pattern                -> Master flash pattern broadcast
 String TOPIC_INDIVIDUAL_POWER;
-const char* TOPIC_MASTER_ALL = "tamizhAruvi/kingcontrol/all";
+String TOPIC_INDIVIDUAL_PATTERN;
+const char* TOPIC_MASTER_ALL     = "tamizhAruvi/kingcontrol/all";
+const char* TOPIC_MASTER_PATTERN = "tamizhAruvi/kingcontrol/pattern";
+
+// =====================================================
+//                 FLASH PATTERN MODES
+// =====================================================
+enum LightPattern {
+  PATTERN_SOLID     = 0, // Solid full brightness
+  PATTERN_BREATHING = 1, // Sine wave fade in/out
+  PATTERN_WAVE      = 2, // Phase-shifted wave across channels
+  PATTERN_PULSE     = 3, // Quick on/off strobe pulses
+  PATTERN_FADE_IN   = 4, // Gradual sawtooth ramp up
+  PATTERN_FADE_OUT  = 5  // Gradual sawtooth ramp down
+};
 
 // =====================================================
 //                      STATE
 // =====================================================
 bool lightState = false;
+LightPattern currentPattern = PATTERN_SOLID;
 unsigned long lastMqttAttempt = 0;
 
 WiFiClient wifiClient;
@@ -76,18 +93,112 @@ void writeAll(int value) {
   }
 }
 
+// =====================================================
+//             PATTERN ANIMATION ENGINE
+// =====================================================
+void updatePatternAnimation() {
+  if (!lightState) {
+    writeAll(0);
+    return;
+  }
+
+  switch (currentPattern) {
+    case PATTERN_SOLID:
+      writeAll(255);
+      break;
+
+    case PATTERN_BREATHING: {
+      // Smooth sine wave breathing (cycle: 2500ms)
+      float angle = (millis() % 2500) / 2500.0 * 2.0 * PI - (PI / 2.0);
+      int b = constrain((int)((sin(angle) + 1.0) * 127.5), 0, 255);
+      writeAll(b);
+      break;
+    }
+
+    case PATTERN_WAVE: {
+      // Phase-shifted wave across 6 LED pins (cycle: 1500ms)
+      for (int i = 0; i < LED_COUNT; i++) {
+        float phase = (millis() / 1500.0 * 2.0 * PI) - (i * (2.0 * PI / LED_COUNT));
+        int b = constrain((int)((sin(phase) + 1.0) * 127.5), 0, 255);
+        writeLed(i, b);
+      }
+      break;
+    }
+
+    case PATTERN_PULSE: {
+      // Dynamic rhythmic strobe pulses (cycle: 800ms)
+      unsigned long cycle = millis() % 800;
+      int b = 0;
+      if (cycle < 120) {
+        b = 255;
+      } else if (cycle < 220) {
+        b = 0;
+      } else if (cycle < 340) {
+        b = 255;
+      } else {
+        b = 0;
+      }
+      writeAll(b);
+      break;
+    }
+
+    case PATTERN_FADE_IN: {
+      // Gradual ramp up (cycle: 2000ms)
+      unsigned long cycle = millis() % 2000;
+      int b = map(cycle, 0, 2000, 0, 255);
+      writeAll(b);
+      break;
+    }
+
+    case PATTERN_FADE_OUT: {
+      // Gradual ramp down (cycle: 2000ms)
+      unsigned long cycle = millis() % 2000;
+      int b = map(cycle, 0, 2000, 255, 0);
+      writeAll(b);
+      break;
+    }
+
+    default:
+      writeAll(255);
+      break;
+  }
+}
+
+void setPattern(String patternStr) {
+  patternStr.toUpperCase();
+  if (patternStr == "0" || patternStr == "SOLID" || patternStr == "PHOTO_SOLID") {
+    currentPattern = PATTERN_SOLID;
+  } else if (patternStr == "1" || patternStr == "BREATHING") {
+    currentPattern = PATTERN_BREATHING;
+  } else if (patternStr == "2" || patternStr == "WAVE") {
+    currentPattern = PATTERN_WAVE;
+  } else if (patternStr == "3" || patternStr == "PULSE") {
+    currentPattern = PATTERN_PULSE;
+  } else if (patternStr == "4" || patternStr == "FADE_IN" || patternStr == "FADE IN") {
+    currentPattern = PATTERN_FADE_IN;
+  } else if (patternStr == "5" || patternStr == "FADE_OUT" || patternStr == "FADE OUT") {
+    currentPattern = PATTERN_FADE_OUT;
+  }
+
+  Serial.printf("[KING LIGHT %d] Pattern set to: %d (%s)\n", LIGHT_ID, currentPattern, patternStr.c_str());
+
+  if (!lightState) {
+    writeAll(0);
+  } else {
+    updatePatternAnimation();
+  }
+}
+
 void setLight(bool on) {
   lightState = on;
 
   if (on) {
-    // Turn ON all 6 LED channels (Full Brightness: 255)
-    writeAll(255);
+    updatePatternAnimation();
   } else {
-    // Turn OFF all 6 LED channels (0)
     writeAll(0);
   }
 
-  Serial.printf("[KING LIGHT %d] All 6 LED Channels: %s\n", LIGHT_ID, on ? "ON" : "OFF");
+  Serial.printf("[KING LIGHT %d] All 6 LED Channels: %s (Pattern: %d)\n", LIGHT_ID, on ? "ON" : "OFF", currentPattern);
 
   // Publish telemetry status back to app
   if (mqtt.connected()) {
@@ -115,13 +226,17 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 
   Serial.printf("[MQTT RX] Topic: %s | Msg: %s\n", topicStr.c_str(), msg.c_str());
 
-  // Check if topic is this light's individual topic OR the master ALL topic
+  // Check if topic is power control
   if (topicStr == TOPIC_INDIVIDUAL_POWER || topicStr == TOPIC_MASTER_ALL) {
     if (msg == "ON" || msg == "1" || msg == "TRUE") {
       setLight(true);
     } else if (msg == "OFF" || msg == "0" || msg == "FALSE") {
       setLight(false);
     }
+  }
+  // Check if topic is pattern mode
+  else if (topicStr == TOPIC_MASTER_PATTERN || topicStr == TOPIC_INDIVIDUAL_PATTERN) {
+    setPattern(msg);
   }
 }
 
@@ -168,13 +283,19 @@ void connectMqtt() {
   if (mqtt.connect(mqttClientId.c_str())) {
     Serial.println("CONNECTED!");
 
-    // Subscribe to this specific light's topic
+    // Subscribe to this specific light's topics
     mqtt.subscribe(TOPIC_INDIVIDUAL_POWER.c_str());
     Serial.printf("Subscribed to: %s\n", TOPIC_INDIVIDUAL_POWER.c_str());
+    mqtt.subscribe(TOPIC_INDIVIDUAL_PATTERN.c_str());
+    Serial.printf("Subscribed to: %s\n", TOPIC_INDIVIDUAL_PATTERN.c_str());
 
     // Subscribe to master ALL topic (for All ON / All OFF)
     mqtt.subscribe(TOPIC_MASTER_ALL);
     Serial.printf("Subscribed to: %s\n", TOPIC_MASTER_ALL);
+
+    // Subscribe to master pattern topic (Broadcast to all panels)
+    mqtt.subscribe(TOPIC_MASTER_PATTERN);
+    Serial.printf("Subscribed to: %s\n", TOPIC_MASTER_PATTERN);
 
     // Announce online presence
     String onlineTopic = "tamizhAruvi/kingcontrol/light" + String(LIGHT_ID) + "/online";
@@ -195,6 +316,7 @@ void setup() {
   // Generate dynamic topics and client ID
   mqttClientId = "esp32_king_light_" + String(LIGHT_ID);
   TOPIC_INDIVIDUAL_POWER = "tamizhAruvi/kingcontrol/light" + String(LIGHT_ID) + "/power";
+  TOPIC_INDIVIDUAL_PATTERN = "tamizhAruvi/kingcontrol/light" + String(LIGHT_ID) + "/pattern";
 
   Serial.println("\n=================================");
   Serial.printf("   King Control ESP32 - Light %d  \n", LIGHT_ID);
@@ -236,4 +358,7 @@ void loop() {
   }
 
   mqtt.loop();
+
+  // Non-blocking dynamic pattern animation
+  updatePatternAnimation();
 }

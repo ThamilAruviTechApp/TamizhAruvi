@@ -451,6 +451,18 @@ export const FirebaseService = {
         `tamizhAruvi/kingcontrol/light${lightId}/power`,
         callback,
       ),
+
+    setPattern: (pattern: string) =>
+      FirebaseService.setDeviceState(
+        "tamizhAruvi/kingcontrol/pattern",
+        pattern,
+      ),
+
+    subscribePattern: (callback: (pattern: string | null) => void) =>
+      FirebaseService.subscribeToDeviceState(
+        "tamizhAruvi/kingcontrol/pattern",
+        callback,
+      ),
   },
 };
 
