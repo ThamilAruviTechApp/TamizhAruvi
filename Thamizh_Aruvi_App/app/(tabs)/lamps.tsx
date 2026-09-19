@@ -6,9 +6,13 @@ import { publish } from "@/src/services/api";
 import { FirebaseService } from "@/src/services/firebase";
 import { isUIEnabled } from "@/src/utils/devConfig";
 import { MqttTopics } from "@/src/utils/topics";
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Haptics from "expo-haptics";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import {
+  Dimensions,
   Platform,
   ScrollView,
   StyleSheet,
@@ -24,9 +28,13 @@ interface LampState {
   isPending: boolean;
 }
 
+const VIEW_MODE_KEY = "tamizh_lamps_view_mode";
+const { height: SCREEN_HEIGHT } = Dimensions.get("window");
+
 export default function OilLampsScreen() {
   const { isConnected } = useConnection();
 
+  const [viewMode, setViewMode] = useState<"guest" | "team">("guest");
   const [lamps, setLamps] = useState<LampState[]>(
     Array.from({ length: 9 }, (_, i) => ({
       id: i + 1,
@@ -39,6 +47,27 @@ export default function OilLampsScreen() {
   const debouncedBrightness = useDebounce(brightness, 250);
 
   const isFirstLoad = useRef(true);
+
+  // Restore saved view mode preference
+  useEffect(() => {
+    AsyncStorage.getItem(VIEW_MODE_KEY)
+      .then((saved) => {
+        if (saved === "guest" || saved === "team") {
+          setViewMode(saved);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleModeChange = (mode: "guest" | "team") => {
+    setViewMode(mode);
+    try {
+      Haptics.selectionAsync().catch(() => {});
+    } catch {
+      // ignore
+    }
+    AsyncStorage.setItem(VIEW_MODE_KEY, mode).catch(() => {});
+  };
 
   // Subscribe to Firebase state changes
   useEffect(() => {
@@ -191,6 +220,184 @@ export default function OilLampsScreen() {
     }
   };
 
+  const renderModeToggle = () => (
+    <View style={styles.toggleRow}>
+      <View style={styles.togglePill}>
+        <TouchableOpacity
+          style={[
+            styles.toggleBtn,
+            viewMode === "guest" && styles.toggleBtnActiveGuest,
+          ]}
+          onPress={() => handleModeChange("guest")}
+          activeOpacity={0.7}
+          accessibilityLabel="Switch to Guest View"
+          accessibilityRole="button"
+        >
+          <Ionicons
+            name="sparkles"
+            size={14}
+            color={viewMode === "guest" ? "#059669" : "#64748b"}
+            style={{ marginRight: 6 }}
+          />
+          <Text
+            style={[
+              styles.toggleText,
+              viewMode === "guest" && styles.toggleTextActiveGuest,
+            ]}
+          >
+            Guest View
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.toggleBtn,
+            viewMode === "team" && styles.toggleBtnActiveTeam,
+          ]}
+          onPress={() => handleModeChange("team")}
+          activeOpacity={0.7}
+          accessibilityLabel="Switch to Team View"
+          accessibilityRole="button"
+        >
+          <Ionicons
+            name="construct-outline"
+            size={14}
+            color={viewMode === "team" ? "#4f46e5" : "#64748b"}
+            style={{ marginRight: 6 }}
+          />
+          <Text
+            style={[
+              styles.toggleText,
+              viewMode === "team" && styles.toggleTextActiveTeam,
+            ]}
+          >
+            Team View
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  const renderLampTree = (variant: "circle" | "image") => {
+    const isGuest = variant === "image";
+    const horizontalBranchStyle = [
+      styles.horizontalBranch,
+      isGuest && styles.horizontalBranchGuest,
+    ];
+    const verticalBranchStyle = [
+      styles.verticalBranch,
+      isGuest && styles.verticalBranchGuest,
+    ];
+
+    return (
+      <View style={[styles.treeContainer, isGuest && styles.guestTreeContainer]}>
+        {/* Row 1: Single centered (Lamp 1) */}
+        <View style={styles.centeredRow}>
+          <LampButton
+            id={lamps[0].id}
+            isOn={lamps[0].isOn}
+            onToggle={() => handleLampToggle(lamps[0].id)}
+            isPending={lamps[0].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+        </View>
+        <View style={verticalBranchStyle} />
+
+        {/* Row 2: Horizontal pair (Lamps 2 & 3) */}
+        <View style={styles.rowContainer}>
+          <LampButton
+            id={lamps[1].id}
+            isOn={lamps[1].isOn}
+            onToggle={() => handleLampToggle(lamps[1].id)}
+            isPending={lamps[1].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+          <View style={horizontalBranchStyle} />
+          <LampButton
+            id={lamps[2].id}
+            isOn={lamps[2].isOn}
+            onToggle={() => handleLampToggle(lamps[2].id)}
+            isPending={lamps[2].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+        </View>
+        <View style={verticalBranchStyle} />
+
+        {/* Row 3: Single centered (Lamp 4) */}
+        <View style={styles.centeredRow}>
+          <LampButton
+            id={lamps[3].id}
+            isOn={lamps[3].isOn}
+            onToggle={() => handleLampToggle(lamps[3].id)}
+            isPending={lamps[3].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+        </View>
+        <View style={verticalBranchStyle} />
+
+        {/* Row 4: Horizontal pair (Lamps 5 & 6) */}
+        <View style={styles.rowContainer}>
+          <LampButton
+            id={lamps[4].id}
+            isOn={lamps[4].isOn}
+            onToggle={() => handleLampToggle(lamps[4].id)}
+            isPending={lamps[4].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+          <View style={horizontalBranchStyle} />
+          <LampButton
+            id={lamps[5].id}
+            isOn={lamps[5].isOn}
+            onToggle={() => handleLampToggle(lamps[5].id)}
+            isPending={lamps[5].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+        </View>
+        <View style={verticalBranchStyle} />
+
+        {/* Row 5: Single centered (Lamp 7) */}
+        <View style={styles.centeredRow}>
+          <LampButton
+            id={lamps[6].id}
+            isOn={lamps[6].isOn}
+            onToggle={() => handleLampToggle(lamps[6].id)}
+            isPending={lamps[6].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+        </View>
+        <View style={verticalBranchStyle} />
+
+        {/* Row 6: Horizontal pair (Lamps 8 & 9) */}
+        <View style={styles.rowContainer}>
+          <LampButton
+            id={lamps[7].id}
+            isOn={lamps[7].isOn}
+            onToggle={() => handleLampToggle(lamps[7].id)}
+            isPending={lamps[7].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+          <View style={horizontalBranchStyle} />
+          <LampButton
+            id={lamps[8].id}
+            isOn={lamps[8].isOn}
+            onToggle={() => handleLampToggle(lamps[8].id)}
+            isPending={lamps[8].isPending}
+            size={isGuest ? 90 : 85}
+            variant={variant}
+          />
+        </View>
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <StatusBar style="dark" />
@@ -198,173 +405,110 @@ export default function OilLampsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        <View style={styles.header}>
-          <Text style={styles.title}>மங்கல விளக்கு</Text>
-          <Text style={styles.subtitle}>
-            Traditional 9-Flame Stage Lamp Tree
-          </Text>
-        </View>
+        {viewMode === "guest" ? (
+          <>
+            {/* Guest View: Full viewport dedicated to ceremonial lamp tree presentation */}
+            <View style={styles.guestViewportWrapper}>
+              <View style={styles.guestHeader}>
+                <Text style={styles.guestPretitle}>தமிழருவி 2026</Text>
+                <Text style={styles.guestTitle}>மங்கல விளக்கு</Text>
+                <Text style={styles.guestSubtitle}>
+                  Traditional Auspicious 9-Flame Stage Lamp
+                </Text>
+              </View>
 
-        {/* Group Controls */}
-        <View style={styles.groupControls}>
-          <TouchableOpacity
-            style={[
-              styles.groupButton,
-              styles.allOnButton,
-              !isUIEnabled(isConnected) && styles.buttonDisabled,
-            ]}
-            onPress={() => handleAllLampsToggle(true)}
-            disabled={!isUIEnabled(isConnected)}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.groupButtonText}>Ignite All Lamps</Text>
-          </TouchableOpacity>
+              {/* Ceremonial Lamp Tree with Realistic Diya Images */}
+              {renderLampTree("image")}
+            </View>
 
-          <TouchableOpacity
-            style={[
-              styles.groupButton,
-              styles.allOffButton,
-              !isUIEnabled(isConnected) && styles.buttonDisabled,
-            ]}
-            onPress={() => handleAllLampsToggle(false)}
-            disabled={!isUIEnabled(isConnected)}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.groupButtonText, styles.allOffButtonText]}>
-              Extinguish All
-            </Text>
-          </TouchableOpacity>
-        </View>
+            {/* Subtle Operator Switch: Scroll down to reveal */}
+            <View style={styles.scrollDownToggleSection}>
+              <View style={styles.scrollIndicator}>
+                <Ionicons name="chevron-down" size={14} color="#94a3b8" />
+                <Text style={styles.scrollIndicatorText}>OPERATOR SWITCH</Text>
+              </View>
+              {renderModeToggle()}
+            </View>
+          </>
+        ) : (
+          <>
+            {/* Team View: Mode Toggle easily accessible at the top */}
+            {renderModeToggle()}
 
-        {/* Tree Container */}
-        <View style={styles.treeContainer}>
-          {/* Row 1: Single centered (Lamp 1) */}
-          <View style={styles.centeredRow}>
-            <LampButton
-              id={lamps[0].id}
-              isOn={lamps[0].isOn}
-              onToggle={() => handleLampToggle(lamps[0].id)}
-              isPending={lamps[0].isPending}
-              size={85}
-            />
-          </View>
-          <View style={styles.verticalBranch} />
+            <View style={styles.header}>
+              <Text style={styles.title}>மங்கல விளக்கு</Text>
+              <Text style={styles.subtitle}>
+                Traditional 9-Flame Stage Lamp Tree
+              </Text>
+            </View>
 
-          {/* Row 2: Horizontal pair (Lamps 2 & 3) */}
-          <View style={styles.rowContainer}>
-            <LampButton
-              id={lamps[1].id}
-              isOn={lamps[1].isOn}
-              onToggle={() => handleLampToggle(lamps[1].id)}
-              isPending={lamps[1].isPending}
-              size={85}
-            />
-            <View style={styles.horizontalBranch} />
-            <LampButton
-              id={lamps[2].id}
-              isOn={lamps[2].isOn}
-              onToggle={() => handleLampToggle(lamps[2].id)}
-              isPending={lamps[2].isPending}
-              size={85}
-            />
-          </View>
-          <View style={styles.verticalBranch} />
+            {/* Group Controls for Team */}
+            <View style={styles.groupControls}>
+              <TouchableOpacity
+                style={[
+                  styles.groupButton,
+                  styles.allOnButton,
+                  !isUIEnabled(isConnected) && styles.buttonDisabled,
+                ]}
+                onPress={() => handleAllLampsToggle(true)}
+                disabled={!isUIEnabled(isConnected)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.groupButtonText}>Ignite All Lamps</Text>
+              </TouchableOpacity>
 
-          {/* Row 3: Single centered (Lamp 4) */}
-          <View style={styles.centeredRow}>
-            <LampButton
-              id={lamps[3].id}
-              isOn={lamps[3].isOn}
-              onToggle={() => handleLampToggle(lamps[3].id)}
-              isPending={lamps[3].isPending}
-              size={85}
-            />
-          </View>
-          <View style={styles.verticalBranch} />
+              <TouchableOpacity
+                style={[
+                  styles.groupButton,
+                  styles.allOffButton,
+                  !isUIEnabled(isConnected) && styles.buttonDisabled,
+                ]}
+                onPress={() => handleAllLampsToggle(false)}
+                disabled={!isUIEnabled(isConnected)}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.groupButtonText, styles.allOffButtonText]}>
+                  Extinguish All
+                </Text>
+              </TouchableOpacity>
+            </View>
 
-          {/* Row 4: Horizontal pair (Lamps 5 & 6) */}
-          <View style={styles.rowContainer}>
-            <LampButton
-              id={lamps[4].id}
-              isOn={lamps[4].isOn}
-              onToggle={() => handleLampToggle(lamps[4].id)}
-              isPending={lamps[4].isPending}
-              size={85}
-            />
-            <View style={styles.horizontalBranch} />
-            <LampButton
-              id={lamps[5].id}
-              isOn={lamps[5].isOn}
-              onToggle={() => handleLampToggle(lamps[5].id)}
-              isPending={lamps[5].isPending}
-              size={85}
-            />
-          </View>
-          <View style={styles.verticalBranch} />
+            {/* Team Tree Container with Circular Buttons */}
+            {renderLampTree("circle")}
 
-          {/* Row 5: Single centered (Lamp 7) */}
-          <View style={styles.centeredRow}>
-            <LampButton
-              id={lamps[6].id}
-              isOn={lamps[6].isOn}
-              onToggle={() => handleLampToggle(lamps[6].id)}
-              isPending={lamps[6].isPending}
-              size={85}
-            />
-          </View>
-          <View style={styles.verticalBranch} />
+            {/* Lamp Power / Brightness Slider */}
+            <View style={styles.sliderCard}>
+              <BrightnessSlider
+                value={brightness}
+                onValueChange={handleBrightnessChange}
+                disabled={!isUIEnabled(isConnected)}
+                label="Lamp Power / Intensity"
+              />
+            </View>
 
-          {/* Row 6: Horizontal pair (Lamps 8 & 9) */}
-          <View style={styles.rowContainer}>
-            <LampButton
-              id={lamps[7].id}
-              isOn={lamps[7].isOn}
-              onToggle={() => handleLampToggle(lamps[7].id)}
-              isPending={lamps[7].isPending}
-              size={85}
-            />
-            <View style={styles.horizontalBranch} />
-            <LampButton
-              id={lamps[8].id}
-              isOn={lamps[8].isOn}
-              onToggle={() => handleLampToggle(lamps[8].id)}
-              isPending={lamps[8].isPending}
-              size={85}
-            />
-          </View>
-        </View>
-
-        {/* Lamp Power / Brightness Slider */}
-        <View style={styles.sliderCard}>
-          <BrightnessSlider
-            value={brightness}
-            onValueChange={handleBrightnessChange}
-            disabled={!isUIEnabled(isConnected)}
-            label="Lamp Power / Intensity"
-          />
-        </View>
-
-        {/* Status Card */}
-        <View style={styles.statusCard}>
-          <Text style={styles.statusTitle}>Lamp Array Telemetry</Text>
-          <View style={styles.statusInfoRow}>
-            <Text style={styles.statusLabel}>Active Flames</Text>
-            <Text style={styles.statusValBold}>
-              {lamps.filter((lamp) => lamp.isOn).length} of 9 Lit
-            </Text>
-          </View>
-          <View style={styles.statusInfoRow}>
-            <Text style={styles.statusLabel}>Network Mesh</Text>
-            <Text
-              style={[
-                styles.statusValBold,
-                { color: isConnected ? "#059669" : "#e11d48" },
-              ]}
-            >
-              {isConnected ? "Connected" : "Disconnected"}
-            </Text>
-          </View>
-        </View>
+            {/* Status Card for Team */}
+            <View style={styles.statusCard}>
+              <Text style={styles.statusTitle}>Lamp Array Telemetry</Text>
+              <View style={styles.statusInfoRow}>
+                <Text style={styles.statusLabel}>Active Flames</Text>
+                <Text style={styles.statusValBold}>
+                  {lamps.filter((lamp) => lamp.isOn).length} of 9 Lit
+                </Text>
+              </View>
+              <View style={styles.statusInfoRow}>
+                <Text style={styles.statusLabel}>Network Mesh</Text>
+                <Text
+                  style={[
+                    styles.statusValBold,
+                    { color: isConnected ? "#059669" : "#e11d48" },
+                  ]}
+                >
+                  {isConnected ? "Connected" : "Disconnected"}
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -379,7 +523,119 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 16,
     paddingBottom: Platform.OS === "android" ? 90 : 70,
+    flexGrow: 1,
   },
+
+  // Subtle Mode Switcher
+  toggleRow: {
+    alignItems: "center",
+    marginBottom: 16,
+    marginTop: 2,
+  },
+  togglePill: {
+    flexDirection: "row",
+    backgroundColor: "#e2e8f0",
+    borderRadius: 24,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+  },
+  toggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+  },
+  toggleBtnActiveGuest: {
+    backgroundColor: "#ffffff",
+    shadowColor: "#059669",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  toggleBtnActiveTeam: {
+    backgroundColor: "#ffffff",
+    shadowColor: "#4f46e5",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  toggleText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#64748b",
+  },
+  toggleTextActiveGuest: {
+    color: "#059669",
+    fontWeight: "800",
+  },
+  toggleTextActiveTeam: {
+    color: "#4f46e5",
+    fontWeight: "800",
+  },
+
+  // Guest Viewport Wrapper
+  guestViewportWrapper: {
+    minHeight: Math.max(600, SCREEN_HEIGHT - (Platform.OS === "android" ? 170 : 150)),
+    justifyContent: "center",
+    alignItems: "center",
+    width: "100%",
+    paddingVertical: 10,
+  },
+
+  // Scroll Down Toggle Section for Guest View
+  scrollDownToggleSection: {
+    paddingTop: 50,
+    paddingBottom: Platform.OS === "android" ? 70 : 50,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scrollIndicator: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 10,
+    opacity: 0.6,
+  },
+  scrollIndicatorText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#94a3b8",
+    letterSpacing: 1,
+  },
+
+  // Guest Header
+  guestHeader: {
+    alignItems: "center",
+    marginBottom: 20,
+  },
+  guestPretitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#d97706",
+    letterSpacing: 2,
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  guestTitle: {
+    fontSize: 24,
+    fontWeight: "900",
+    color: "#0f172a",
+    textAlign: "center",
+    letterSpacing: -0.4,
+    marginBottom: 4,
+  },
+  guestSubtitle: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#64748b",
+    textAlign: "center",
+  },
+
+  // Team Header
   header: {
     alignItems: "center",
     marginBottom: 16,
@@ -398,6 +654,8 @@ const styles = StyleSheet.create({
     color: "#64748b",
     textAlign: "center",
   },
+
+  // Team Group Controls
   groupControls: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -438,11 +696,16 @@ const styles = StyleSheet.create({
   buttonDisabled: {
     opacity: 0.5,
   },
+
+  // Tree Structure
   treeContainer: {
     width: "100%",
     alignItems: "center",
     position: "relative",
     marginBottom: 16,
+  },
+  guestTreeContainer: {
+    marginVertical: 4,
   },
   centeredRow: {
     flexDirection: "row",
@@ -463,6 +726,11 @@ const styles = StyleSheet.create({
     marginHorizontal: 4,
     borderRadius: 2,
   },
+  horizontalBranchGuest: {
+    backgroundColor: "#d97706",
+    height: 3,
+    opacity: 0.5,
+  },
   verticalBranch: {
     width: 4,
     height: 30,
@@ -470,6 +738,14 @@ const styles = StyleSheet.create({
     marginVertical: 3,
     borderRadius: 2,
   },
+  verticalBranchGuest: {
+    backgroundColor: "#d97706",
+    width: 3,
+    height: 26,
+    opacity: 0.5,
+  },
+
+  // Team Telemetry Card
   statusCard: {
     backgroundColor: "#ffffff",
     padding: 16,
@@ -507,6 +783,8 @@ const styles = StyleSheet.create({
     color: "#0f172a",
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
+
+  // Team Slider Card
   sliderCard: {
     backgroundColor: "#ffffff",
     padding: 16,
@@ -523,3 +801,4 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 });
+

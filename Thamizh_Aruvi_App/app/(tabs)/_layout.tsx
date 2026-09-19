@@ -114,7 +114,7 @@ function TabLayout() {
         name="lamps"
         options={{
           title: "Lamps",
-          headerTitle: "மங்கல விளக்கு • Lamps",
+          headerTitle: "Lamps",
           tabBarIcon: ({ color }) => (
             <TabBarIcon name="lightbulb-o" color={String(color)} />
           ),
