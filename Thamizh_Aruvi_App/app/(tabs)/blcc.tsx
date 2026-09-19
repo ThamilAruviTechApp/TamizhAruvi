@@ -81,9 +81,8 @@ export const DEFAULT_SEQUENCE: Record<string, string> = {
   STATIC: "BASELINE",
 };
 
-// Bumped to v4 so browsers/apps with older data pick up the new
-// per-track portions, where every song keeps its own timeline.
 const STORAGE_KEY = "@backdrop_cue_events_v4";
+const SERVER_MODE_STORAGE_KEY = "@backdrop_blcc_server_mode_v1";
 
 // ──────────────────────────────────────────────────────────────
 // Helpers
@@ -443,6 +442,13 @@ export default function BlccScreen() {
   const [playingEventId, setPlayingEventId] = useState<string | null>(null);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
 
+  // ---- Server Operating Mode State (Normal vs Stream) ----
+  const [serverMode, setServerMode] = useState<"normal" | "stream">("normal");
+  const [modeConfirmVisible, setModeConfirmVisible] = useState(false);
+  const [pendingTargetMode, setPendingTargetMode] = useState<
+    "normal" | "stream"
+  >("stream");
+
   // ---- Refs ----
   const activePortionIdRef = useRef(activePortionId);
   activePortionIdRef.current = activePortionId;
@@ -494,11 +500,16 @@ export default function BlccScreen() {
 
   // Subscribe to WebSocket status
   useEffect(() => {
-    const unsub = blccWs.addStatusListener(setWsStatus);
+    const unsub = blccWs.addStatusListener((st) => {
+      setWsStatus(st);
+      if (st === "connected") {
+        sendCommand({ cmd: "get_mode" }, true);
+      }
+    });
     return () => unsub();
   }, []);
 
-  // Subscribe to WebSocket messages for track loading status
+  // Subscribe to WebSocket messages for track loading status & mode changes
   useEffect(() => {
     const unsub = blccWs.addMessageListener((msg: any) => {
       if (msg.status === "loading") {
@@ -521,16 +532,26 @@ export default function BlccScreen() {
         setTrackStatus("error");
         setTrackInfo({ error: msg.message });
         pendingAutoStartTrackRef.current = null;
+      } else if (msg.status === "mode_changed" && msg.mode) {
+        const nextMode = msg.mode === "stream" ? "stream" : "normal";
+        setServerMode(nextMode);
+        AsyncStorage.setItem(SERVER_MODE_STORAGE_KEY, nextMode).catch(() => {});
       }
     });
     return () => unsub();
   }, []);
 
-  // Load events from AsyncStorage (with automatic legacy path migration)
+  // Load events and server mode from AsyncStorage
   useEffect(() => {
     async function loadEvents() {
       try {
-        const saved = await AsyncStorage.getItem(STORAGE_KEY);
+        const [saved, savedMode] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY),
+          AsyncStorage.getItem(SERVER_MODE_STORAGE_KEY),
+        ]);
+        if (savedMode === "stream" || savedMode === "normal") {
+          setServerMode(savedMode);
+        }
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -598,9 +619,9 @@ export default function BlccScreen() {
     }
   };
 
-  const sendCommand = (payload: any) => {
+  const sendCommand = (payload: any, silentFail = false) => {
     const sent = blccWs.send(payload);
-    if (!sent) {
+    if (!sent && !silentFail) {
       Alert.alert(
         "Python Server Not Connected",
         `Could not reach Python server (${blccWs.getUrl()}). Please configure and connect in Settings.`,
@@ -609,6 +630,29 @@ export default function BlccScreen() {
           { text: "Settings", onPress: () => router.push("/settings" as any) },
         ],
       );
+    }
+    return sent;
+  };
+
+  // ---- Server Operating Mode Management (Fail-Safe) ----
+  const requestModeSwitch = (target: "normal" | "stream") => {
+    if (target === serverMode) return;
+    setPendingTargetMode(target);
+    setModeConfirmVisible(true);
+  };
+
+  const confirmModeSwitch = () => {
+    const target = pendingTargetMode;
+    setModeConfirmVisible(false);
+    if (target === "stream") {
+      resetShow();
+      sendCommand({ cmd: "stream_mode" }, true);
+      setServerMode("stream");
+      AsyncStorage.setItem(SERVER_MODE_STORAGE_KEY, "stream").catch(() => {});
+    } else {
+      sendCommand({ cmd: "normal_mode" }, true);
+      setServerMode("normal");
+      AsyncStorage.setItem(SERVER_MODE_STORAGE_KEY, "normal").catch(() => {});
     }
   };
 
@@ -1326,8 +1370,234 @@ export default function BlccScreen() {
           </View>
         </View>
 
-        {/* View Mode Toggle (3 tabs: Live / Authoring / Patterns) */}
-        <View style={styles.tabToggleContainer}>
+        {/* Operating Mode Switch: Normal Mode vs Stream Mode */}
+        <View style={styles.modeSwitchCard}>
+          <View style={styles.modeSwitchHeader}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
+              <FontAwesome
+                name={serverMode === "stream" ? "podcast" : "sliders"}
+                size={14}
+                color={
+                  serverMode === "stream"
+                    ? Theme.colors.error
+                    : Theme.colors.primary
+                }
+              />
+              <Text style={styles.modeSwitchTitle}>OPERATING MODE</Text>
+            </View>
+            <View
+              style={[
+                styles.modeStatusBadge,
+                serverMode === "stream"
+                  ? styles.modeStatusBadgeStream
+                  : styles.modeStatusBadgeNormal,
+              ]}
+            >
+              <View
+                style={[
+                  styles.modeStatusDot,
+                  serverMode === "stream"
+                    ? styles.modeStatusDotStream
+                    : styles.modeStatusDotNormal,
+                ]}
+              />
+              <Text
+                style={[
+                  styles.modeStatusBadgeText,
+                  serverMode === "stream"
+                    ? styles.modeStatusBadgeTextStream
+                    : styles.modeStatusBadgeTextNormal,
+                ]}
+              >
+                {serverMode === "stream"
+                  ? "STREAM MODE ACTIVE"
+                  : "NORMAL CUE MODE"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.modeToggleGroup}>
+            <TouchableOpacity
+              style={[
+                styles.modeToggleButton,
+                serverMode === "normal" && styles.modeToggleButtonActiveNormal,
+              ]}
+              onPress={() => requestModeSwitch("normal")}
+              activeOpacity={0.7}
+            >
+              <FontAwesome
+                name="music"
+                size={13}
+                color={
+                  serverMode === "normal"
+                    ? Theme.colors.white
+                    : Theme.colors.textSecondary
+                }
+              />
+              <Text
+                style={[
+                  styles.modeToggleText,
+                  serverMode === "normal" && styles.modeToggleTextActive,
+                ]}
+              >
+                Normal Mode
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.modeToggleButton,
+                serverMode === "stream" && styles.modeToggleButtonActiveStream,
+              ]}
+              onPress={() => requestModeSwitch("stream")}
+              activeOpacity={0.7}
+            >
+              <FontAwesome
+                name="microphone"
+                size={13}
+                color={
+                  serverMode === "stream"
+                    ? Theme.colors.white
+                    : Theme.colors.textSecondary
+                }
+              />
+              <Text
+                style={[
+                  styles.modeToggleText,
+                  serverMode === "stream" && styles.modeToggleTextActive,
+                ]}
+              >
+                Stream Mode
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Mutually Exclusive Mode Views */}
+        {serverMode === "stream" ? (
+          /* ======================= STREAM MODE DEDICATED VIEW ======================= */
+          <View style={styles.sectionContainer}>
+            <View style={styles.streamModeCard}>
+              <View style={styles.streamLiveBadgeRow}>
+                <View style={styles.streamPulseOuter}>
+                  <View style={styles.streamPulseInner} />
+                </View>
+                <Text style={styles.streamLiveText}>LIVE STREAM ACTIVE</Text>
+              </View>
+
+              <View style={styles.streamMessageHighlight}>
+                <FontAwesome
+                  name="feed"
+                  size={26}
+                  color="#DC2626"
+                  style={{ marginBottom: 12 }}
+                />
+                <Text style={styles.streamPrimaryMessage}>
+                  streaming for instrument team only amplitude is calculated
+                </Text>
+                <Text style={styles.streamSubMessage}>
+                  Live Line-In audio is streaming directly to the speakers, and real-time RMS amplitude is driving the backdrop panels via UDP. Track playback and song cue timelines are suspended.
+                </Text>
+              </View>
+
+              <View style={styles.streamPipelineContainer}>
+                <View style={styles.streamPipelineItem}>
+                  <View style={styles.streamPipelineIcon}>
+                    <FontAwesome
+                      name="microphone"
+                      size={15}
+                      color={Theme.colors.primary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.streamPipelineLabel}>AUDIO SOURCE</Text>
+                    <Text style={styles.streamPipelineValue}>
+                      Live Mixer / Line-In Mic
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.streamPipelineItem}>
+                  <View style={styles.streamPipelineIcon}>
+                    <FontAwesome name="bolt" size={15} color="#D97706" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.streamPipelineLabel}>PROCESSING</Text>
+                    <Text style={styles.streamPipelineValue}>
+                      Real-Time RMS Amplitude Only
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.streamPipelineItem}>
+                  <View style={styles.streamPipelineIcon}>
+                    <FontAwesome name="bullhorn" size={15} color="#059669" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.streamPipelineLabel}>ROUTING</Text>
+                    <Text style={styles.streamPipelineValue}>
+                      Speaker Pass-Through & UDP Lighting
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.streamActionSection}>
+                <Text style={styles.streamActionTitle}>
+                  EMERGENCY LIGHTING OVERRIDES
+                </Text>
+                <View style={styles.streamActionRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.streamActionButton,
+                      { backgroundColor: "#4F46E5" },
+                    ]}
+                    onPress={triggerLiveFallback}
+                    activeOpacity={0.8}
+                  >
+                    <FontAwesome name="flash" size={14} color="#fff" />
+                    <Text style={styles.streamActionButtonText}>
+                      Live Multiband
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.streamActionButton,
+                      { backgroundColor: "#1F2937" },
+                    ]}
+                    onPress={blackout}
+                    activeOpacity={0.8}
+                  >
+                    <FontAwesome name="moon-o" size={14} color="#fff" />
+                    <Text style={styles.streamActionButtonText}>Blackout</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={styles.streamReturnButton}
+                onPress={() => requestModeSwitch("normal")}
+                activeOpacity={0.8}
+              >
+                <FontAwesome
+                  name="undo"
+                  size={14}
+                  color={Theme.colors.primary}
+                />
+                <Text style={styles.streamReturnButtonText}>
+                  Return to Normal Mode (Track & Cues)
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          /* ======================= NORMAL MODE (EXISTING CUE VIEWS) ======================= */
+          <>
+            {/* View Mode Toggle (3 tabs: Live / Authoring / Patterns) */}
+            <View style={styles.tabToggleContainer}>
           {(["live", "author", "patterns"] as const).map((v) => (
             <TouchableOpacity
               key={v}
@@ -2383,6 +2653,8 @@ export default function BlccScreen() {
             </View>
           </View>
         )}
+          </>
+        )}
 
         {/* Footer */}
         <View style={styles.footerContainer}>
@@ -2390,8 +2662,8 @@ export default function BlccScreen() {
             Server Target: {blccWs.getUrl()}
           </Text>
           <Text style={styles.footerSubText}>
-            Commands: trigger_portion, start_event, force_live_reactive,
-            blackout, load_track
+            Commands: normal_mode, stream_mode, trigger_portion, start_event,
+            force_live_reactive, blackout, load_track
           </Text>
           <Text style={styles.footerSubText}>
             Event/portion data is saved locally on this device.
@@ -2688,8 +2960,87 @@ export default function BlccScreen() {
         </View>
       </Modal>
 
+      {/* Mode Switch Fail-Safe Confirmation Modal */}
+      <Modal
+        visible={modeConfirmVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModeConfirmVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeaderRow}>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
+                <FontAwesome
+                  name="exclamation-triangle"
+                  size={18}
+                  color={
+                    pendingTargetMode === "stream"
+                      ? Theme.colors.error
+                      : "#F59E0B"
+                  }
+                />
+                <Text style={styles.modalTitle}>
+                  {pendingTargetMode === "stream"
+                    ? "Switch to Stream Mode?"
+                    : "Switch to Normal Mode?"}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setModeConfirmVisible(false)}>
+                <FontAwesome
+                  name="times"
+                  size={18}
+                  color={Theme.colors.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.confirmWarningBox}>
+              <Text style={styles.confirmWarningBadge}>
+                {pendingTargetMode === "stream"
+                  ? "DANGEROUS ACTION — LIVE SHOW"
+                  : "MODE CHANGE"}
+              </Text>
+              <Text style={styles.confirmWarningText}>
+                {pendingTargetMode === "stream"
+                  ? "Switching to Stream Mode will immediately stop track playback and switch lighting control to live instrument audio streaming. Only amplitude will be calculated for the instrument team.\n\nAre you sure you want to proceed?"
+                  : "Switching to Normal Mode will stop live instrument stream capture and restore full track-based cue showtime playback.\n\nAre you sure you want to proceed?"}
+              </Text>
+            </View>
+
+            <View style={styles.modalActionsRow}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setModeConfirmVisible(false)}
+              >
+                <Text style={styles.modalCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalConfirmBtn,
+                  pendingTargetMode === "stream"
+                    ? { backgroundColor: Theme.colors.error }
+                    : { backgroundColor: Theme.colors.primary },
+                ]}
+                onPress={confirmModeSwitch}
+              >
+                <Text style={styles.modalConfirmBtnText}>
+                  {pendingTargetMode === "stream"
+                    ? "Yes, Switch to Stream"
+                    : "Yes, Switch to Normal"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Floating Live Showtime HUD when running / paused */}
-      {view === "live" && (autoPlay || pausedElapsed > 0) && (
+      {serverMode === "normal" &&
+        view === "live" &&
+        (autoPlay || pausedElapsed > 0) && (
         <View style={styles.floatingHUD}>
           <View style={styles.floatingHUDContent}>
             <View style={{ flex: 1, marginRight: 10 }}>
@@ -3657,5 +4008,272 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Theme.colors.textSecondary,
     fontWeight: "500" as any,
+  },
+
+  // Operating Mode Switch
+  modeSwitchCard: {
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.borderRadius.lg,
+    padding: 14,
+    marginBottom: Theme.spacing.md,
+    ...Theme.shadows.sm,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  modeSwitchHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  modeSwitchTitle: {
+    fontSize: 11,
+    fontWeight: "700" as any,
+    color: Theme.colors.textSecondary,
+    letterSpacing: 0.8,
+  },
+  modeStatusBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Theme.borderRadius.full,
+  },
+  modeStatusBadgeNormal: {
+    backgroundColor: "#EEF2FF",
+    borderColor: "#C7D2FE",
+    borderWidth: 1,
+  },
+  modeStatusBadgeStream: {
+    backgroundColor: "#FEE2E2",
+    borderColor: "#FECACA",
+    borderWidth: 1,
+  },
+  modeStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  modeStatusDotNormal: {
+    backgroundColor: Theme.colors.primary,
+  },
+  modeStatusDotStream: {
+    backgroundColor: Theme.colors.error,
+  },
+  modeStatusBadgeText: {
+    fontSize: 10,
+    fontWeight: "700" as any,
+  },
+  modeStatusBadgeTextNormal: {
+    color: Theme.colors.primary,
+  },
+  modeStatusBadgeTextStream: {
+    color: Theme.colors.error,
+  },
+  modeToggleGroup: {
+    flexDirection: "row",
+    gap: 8,
+    backgroundColor: Theme.colors.surfaceSecondary,
+    padding: 4,
+    borderRadius: Theme.borderRadius.md,
+  },
+  modeToggleButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 10,
+    borderRadius: Theme.borderRadius.sm,
+  },
+  modeToggleButtonActiveNormal: {
+    backgroundColor: Theme.colors.primary,
+    ...Theme.shadows.sm,
+  },
+  modeToggleButtonActiveStream: {
+    backgroundColor: "#DC2626",
+    ...Theme.shadows.sm,
+  },
+  modeToggleText: {
+    fontSize: Theme.fonts.size.sm,
+    fontWeight: "600" as any,
+    color: Theme.colors.textSecondary,
+  },
+  modeToggleTextActive: {
+    color: Theme.colors.white,
+  },
+
+  // Stream Mode Dedicated View
+  streamModeCard: {
+    backgroundColor: Theme.colors.surface,
+    borderRadius: Theme.borderRadius.xl,
+    padding: Theme.spacing.lg,
+    alignItems: "center",
+    ...Theme.shadows.md,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  streamLiveBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    marginBottom: Theme.spacing.lg,
+  },
+  streamPulseOuter: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: "#FECACA",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  streamPulseInner: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#DC2626",
+  },
+  streamLiveText: {
+    fontSize: 11,
+    fontWeight: "800" as any,
+    color: "#DC2626",
+    letterSpacing: 0.8,
+  },
+  streamMessageHighlight: {
+    alignItems: "center",
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1.5,
+    borderColor: "#FDA4AF",
+    borderRadius: Theme.borderRadius.lg,
+    padding: Theme.spacing.lg,
+    width: "100%",
+    marginBottom: Theme.spacing.lg,
+  },
+  streamPrimaryMessage: {
+    fontSize: Theme.fonts.size.lg,
+    fontWeight: "800" as any,
+    color: "#9F1239",
+    textAlign: "center",
+    lineHeight: 26,
+    marginBottom: 8,
+    textTransform: "capitalize",
+  },
+  streamSubMessage: {
+    fontSize: Theme.fonts.size.xs,
+    color: "#881337",
+    textAlign: "center",
+    lineHeight: 18,
+    opacity: 0.85,
+  },
+  streamPipelineContainer: {
+    width: "100%",
+    backgroundColor: Theme.colors.surfaceSecondary,
+    borderRadius: Theme.borderRadius.md,
+    padding: Theme.spacing.md,
+    gap: 12,
+    marginBottom: Theme.spacing.lg,
+  },
+  streamPipelineItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  streamPipelineIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: Theme.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  streamPipelineLabel: {
+    fontSize: 10,
+    fontWeight: "700" as any,
+    color: Theme.colors.textSecondary,
+    letterSpacing: 0.5,
+  },
+  streamPipelineValue: {
+    fontSize: Theme.fonts.size.sm,
+    fontWeight: "600" as any,
+    color: Theme.colors.text,
+  },
+  streamActionSection: {
+    width: "100%",
+    marginBottom: Theme.spacing.lg,
+  },
+  streamActionTitle: {
+    fontSize: 11,
+    fontWeight: "700" as any,
+    color: Theme.colors.textSecondary,
+    letterSpacing: 0.8,
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  streamActionRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  streamActionButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: Theme.borderRadius.md,
+    ...Theme.shadows.sm,
+  },
+  streamActionButtonText: {
+    color: "#fff",
+    fontSize: Theme.fonts.size.sm,
+    fontWeight: "700" as any,
+  },
+  streamReturnButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    width: "100%",
+    paddingVertical: 12,
+    borderRadius: Theme.borderRadius.md,
+    borderWidth: 1.5,
+    borderColor: Theme.colors.primary,
+    backgroundColor: "#EEF2FF",
+  },
+  streamReturnButtonText: {
+    color: Theme.colors.primary,
+    fontSize: Theme.fonts.size.sm,
+    fontWeight: "700" as any,
+  },
+
+  // Fail-Safe Confirmation Modal
+  confirmWarningBox: {
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    borderRadius: Theme.borderRadius.md,
+    padding: Theme.spacing.md,
+    marginBottom: Theme.spacing.md,
+  },
+  confirmWarningBadge: {
+    fontSize: 10,
+    fontWeight: "800" as any,
+    color: "#B45309",
+    letterSpacing: 0.8,
+    marginBottom: 6,
+  },
+  confirmWarningText: {
+    fontSize: Theme.fonts.size.sm,
+    color: "#92400E",
+    lineHeight: 20,
   },
 });
