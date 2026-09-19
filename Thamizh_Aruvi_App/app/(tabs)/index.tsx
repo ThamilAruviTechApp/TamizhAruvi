@@ -6,7 +6,7 @@ import { SettingsService } from "@/src/services/settings";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { Link, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Image,
   Platform,
@@ -183,7 +183,7 @@ export default function HomeScreen() {
             </View>
             <View>
               <View style={styles.titleRow}>
-                <Text style={styles.appTitle}>தமிழுருவி</Text>
+                <Text style={styles.appTitle}>தமிழருவி</Text>
                 <View style={styles.yearBadge}>
                   <Text style={styles.yearBadgeText}>2026</Text>
                 </View>
@@ -275,12 +275,7 @@ export default function HomeScreen() {
                   { backgroundColor: mqttBadge.dot },
                 ]}
               />
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: mqttBadge.text },
-                ]}
-              >
+              <Text style={[styles.statusBadgeText, { color: mqttBadge.text }]}>
                 {mqttBadge.label}
               </Text>
             </View>
@@ -319,12 +314,7 @@ export default function HomeScreen() {
                   { backgroundColor: pyBadge.dot },
                 ]}
               />
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: pyBadge.text },
-                ]}
-              >
+              <Text style={[styles.statusBadgeText, { color: pyBadge.text }]}>
                 {pyBadge.label}
               </Text>
             </View>
@@ -365,12 +355,7 @@ export default function HomeScreen() {
                   { backgroundColor: fbBadge.dot },
                 ]}
               />
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: fbBadge.text },
-                ]}
-              >
+              <Text style={[styles.statusBadgeText, { color: fbBadge.text }]}>
                 {fbBadge.label}
               </Text>
             </View>
@@ -422,7 +407,9 @@ export default function HomeScreen() {
           <Link href="/lamps" asChild>
             <TouchableOpacity style={styles.lampsCard}>
               <View style={styles.deviceTopRow}>
-                <View style={[styles.iconSquare, { backgroundColor: "#f59e0b" }]}>
+                <View
+                  style={[styles.iconSquare, { backgroundColor: "#f59e0b" }]}
+                >
                   <Text style={styles.customEmoji}>🪔</Text>
                 </View>
               </View>
@@ -435,7 +422,12 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <View style={styles.sliderTrack}>
-                  <View style={[styles.sliderFill, { width: "85%", backgroundColor: "#f59e0b" }]} />
+                  <View
+                    style={[
+                      styles.sliderFill,
+                      { width: "85%", backgroundColor: "#f59e0b" },
+                    ]}
+                  />
                 </View>
               </View>
             </TouchableOpacity>
@@ -445,7 +437,9 @@ export default function HomeScreen() {
           <Link href="/backstage" asChild>
             <TouchableOpacity style={styles.backstageCard}>
               <View style={styles.deviceTopRow}>
-                <View style={[styles.iconSquare, { backgroundColor: "#0284c7" }]}>
+                <View
+                  style={[styles.iconSquare, { backgroundColor: "#0284c7" }]}
+                >
                   <FontAwesome name="th-large" size={24} color="#ffffff" />
                 </View>
               </View>
@@ -453,9 +447,15 @@ export default function HomeScreen() {
               <View style={styles.deviceFooter}>
                 <View style={styles.swatchRow}>
                   <View style={styles.dotsRow}>
-                    <View style={[styles.colorDot, { backgroundColor: "#22d3ee" }]} />
-                    <View style={[styles.colorDot, { backgroundColor: "#a855f7" }]} />
-                    <View style={[styles.colorDot, { backgroundColor: "#fbbf24" }]} />
+                    <View
+                      style={[styles.colorDot, { backgroundColor: "#22d3ee" }]}
+                    />
+                    <View
+                      style={[styles.colorDot, { backgroundColor: "#a855f7" }]}
+                    />
+                    <View
+                      style={[styles.colorDot, { backgroundColor: "#fbbf24" }]}
+                    />
                   </View>
                   <View style={styles.presetTag}>
                     <Text style={styles.presetTagText}>Ceremony Teal</Text>
@@ -465,15 +465,17 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </Link>
 
-          {/* Tile 3: Launch Motor */}
+          {/* Tile 3: Book Launch */}
           <Link href="/motor" asChild>
             <TouchableOpacity style={styles.motorCard}>
               <View style={styles.deviceTopRow}>
-                <View style={[styles.iconSquare, { backgroundColor: "#059669" }]}>
-                  <FontAwesome name="cog" size={26} color="#ffffff" />
+                <View
+                  style={[styles.iconSquare, { backgroundColor: "#059669" }]}
+                >
+                  <FontAwesome name="book" size={26} color="#ffffff" />
                 </View>
               </View>
-              <Text style={styles.deviceTitle}>Launch Motor</Text>
+              <Text style={styles.deviceTitle}>Book Launch</Text>
               <View style={styles.deviceFooter}>
                 <View style={styles.sliderHeader}>
                   <Text style={styles.sliderLabel}>Pos: Open</Text>
@@ -482,7 +484,12 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <View style={styles.sliderTrack}>
-                  <View style={[styles.sliderFill, { width: "100%", backgroundColor: "#059669" }]} />
+                  <View
+                    style={[
+                      styles.sliderFill,
+                      { width: "100%", backgroundColor: "#059669" },
+                    ]}
+                  />
                 </View>
               </View>
             </TouchableOpacity>
@@ -492,7 +499,9 @@ export default function HomeScreen() {
           <Link href="/photobooth" asChild>
             <TouchableOpacity style={styles.photoboothCard}>
               <View style={styles.deviceTopRow}>
-                <View style={[styles.iconSquare, { backgroundColor: "#ea580c" }]}>
+                <View
+                  style={[styles.iconSquare, { backgroundColor: "#ea580c" }]}
+                >
                   <FontAwesome name="camera" size={24} color="#ffffff" />
                 </View>
               </View>
@@ -509,7 +518,9 @@ export default function HomeScreen() {
           <Link href="/kingcontrol" asChild>
             <TouchableOpacity style={styles.kingCard}>
               <View style={styles.deviceTopRow}>
-                <View style={[styles.iconSquare, { backgroundColor: "#d97706" }]}>
+                <View
+                  style={[styles.iconSquare, { backgroundColor: "#d97706" }]}
+                >
                   <FontAwesome name="star" size={26} color="#ffffff" />
                 </View>
               </View>
@@ -527,7 +538,9 @@ export default function HomeScreen() {
           <Link href="/blcc" asChild>
             <TouchableOpacity style={styles.blccCard}>
               <View style={styles.deviceTopRow}>
-                <View style={[styles.iconSquare, { backgroundColor: "#7c3aed" }]}>
+                <View
+                  style={[styles.iconSquare, { backgroundColor: "#7c3aed" }]}
+                >
                   <FontAwesome name="music" size={24} color="#ffffff" />
                 </View>
               </View>

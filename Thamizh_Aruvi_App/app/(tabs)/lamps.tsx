@@ -1,16 +1,22 @@
-import { BrightnessSlider } from '@/src/components/BrightnessSlider';
-import { LampButton } from '@/src/components/LampButton';
-import { useConnection } from '@/src/context/ConnectionContext';
-import { useDebounce } from '@/src/hooks/useDebounce';
-import { publish } from '@/src/services/api';
-import { FirebaseService } from '@/src/services/firebase';
-import { isUIEnabled } from '@/src/utils/devConfig';
-import { Theme } from '@/src/utils/theme';
-import { MqttTopics } from '@/src/utils/topics';
-import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { BrightnessSlider } from "@/src/components/BrightnessSlider";
+import { LampButton } from "@/src/components/LampButton";
+import { useConnection } from "@/src/context/ConnectionContext";
+import { useDebounce } from "@/src/hooks/useDebounce";
+import { publish } from "@/src/services/api";
+import { FirebaseService } from "@/src/services/firebase";
+import { isUIEnabled } from "@/src/utils/devConfig";
+import { MqttTopics } from "@/src/utils/topics";
+import { StatusBar } from "expo-status-bar";
+import { useEffect, useRef, useState } from "react";
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface LampState {
   id: number;
@@ -26,7 +32,7 @@ export default function OilLampsScreen() {
       id: i + 1,
       isOn: false,
       isPending: false,
-    }))
+    })),
   );
 
   const [brightness, setBrightness] = useState<number>(40);
@@ -43,20 +49,20 @@ export default function OilLampsScreen() {
         `tamizhAruvi/lamps/lamp${i}`,
         (value) => {
           if (isFirstLoad.current) return;
-          const isOn = value === 'ON';
+          const isOn = value === "ON";
           setLamps((prev) =>
             prev.map((lamp) =>
-              lamp.id === i ? { ...lamp, isOn, isPending: false } : lamp
-            )
+              lamp.id === i ? { ...lamp, isOn, isPending: false } : lamp,
+            ),
           );
-        }
+        },
       );
       unsubscribeFunctions.push(unsubscribe);
     }
 
     // Subscribe to Brightness
     const unsubscribeBrightness = FirebaseService.subscribeToDeviceState(
-      'tamizhAruvi/lamps/brightness',
+      "tamizhAruvi/lamps/brightness",
       (value) => {
         if (value !== null) {
           const parsed = parseInt(value, 10);
@@ -64,19 +70,21 @@ export default function OilLampsScreen() {
             setBrightness(Math.max(0, Math.min(100, parsed)));
           }
         }
-      }
+      },
     );
     unsubscribeFunctions.push(unsubscribeBrightness);
 
     // Initial fetch of brightness
-    FirebaseService.getDeviceState('tamizhAruvi/lamps/brightness').then((val) => {
-      if (val) {
-        const parsed = parseInt(val, 10);
-        if (!isNaN(parsed)) {
-          setBrightness(Math.max(0, Math.min(100, parsed)));
+    FirebaseService.getDeviceState("tamizhAruvi/lamps/brightness").then(
+      (val) => {
+        if (val) {
+          const parsed = parseInt(val, 10);
+          if (!isNaN(parsed)) {
+            setBrightness(Math.max(0, Math.min(100, parsed)));
+          }
         }
-      }
-    });
+      },
+    );
 
     isFirstLoad.current = false;
 
@@ -90,12 +98,15 @@ export default function OilLampsScreen() {
       try {
         const strVal = debouncedBrightness.toString();
         await Promise.all([
-          FirebaseService.setDeviceState('tamizhAruvi/lamps/brightness', strVal),
-          publish('kirus-108lights/lamps/brightness', strVal),
-          publish('tamizhAruvi/lamps/brightness', strVal),
+          FirebaseService.setDeviceState(
+            "tamizhAruvi/lamps/brightness",
+            strVal,
+          ),
+          publish("kirus-108lights/lamps/brightness", strVal),
+          publish("tamizhAruvi/lamps/brightness", strVal),
         ]);
       } catch (err) {
-        console.error('Failed to update lamp brightness:', err);
+        console.error("Failed to update lamp brightness:", err);
       }
     };
     updateBrightness();
@@ -112,34 +123,39 @@ export default function OilLampsScreen() {
 
     const currentLamp = lamps.find((lamp) => lamp.id === id);
     const newStatus = !currentLamp?.isOn;
-    const statusText = newStatus ? 'ON' : 'OFF';
+    const statusText = newStatus ? "ON" : "OFF";
 
     // Optimistic UI update
     setLamps((prev) =>
       prev.map((lamp) =>
-        lamp.id === id ? { ...lamp, isOn: newStatus, isPending: true } : lamp
-      )
+        lamp.id === id ? { ...lamp, isOn: newStatus, isPending: true } : lamp,
+      ),
     );
 
     try {
       // Update Firebase
-      await FirebaseService.setDeviceState(`tamizhAruvi/lamps/lamp${id}`, statusText);
+      await FirebaseService.setDeviceState(
+        `tamizhAruvi/lamps/lamp${id}`,
+        statusText,
+      );
       // Update MQTT
       await publish(MqttTopics.LAMPS.POWER(id), statusText);
 
       // Remove pending
       setLamps((prev) =>
         prev.map((lamp) =>
-          lamp.id === id ? { ...lamp, isPending: false } : lamp
-        )
+          lamp.id === id ? { ...lamp, isPending: false } : lamp,
+        ),
       );
     } catch (error) {
       console.error(`Failed to toggle lamp ${id}:`, error);
       // Revert UI
       setLamps((prev) =>
         prev.map((lamp) =>
-          lamp.id === id ? { ...lamp, isOn: !newStatus, isPending: false } : lamp
-        )
+          lamp.id === id
+            ? { ...lamp, isOn: !newStatus, isPending: false }
+            : lamp,
+        ),
       );
     }
   };
@@ -148,21 +164,30 @@ export default function OilLampsScreen() {
   const handleAllLampsToggle = async (turnOn: boolean) => {
     if (!isUIEnabled(isConnected)) return;
 
-    const statusText = turnOn ? 'ON' : 'OFF';
-    setLamps((prev) => prev.map((lamp) => ({ ...lamp, isOn: turnOn, isPending: true })));
+    const statusText = turnOn ? "ON" : "OFF";
+    setLamps((prev) =>
+      prev.map((lamp) => ({ ...lamp, isOn: turnOn, isPending: true })),
+    );
 
     try {
       const promises = [];
       for (let i = 1; i <= 9; i++) {
-        promises.push(FirebaseService.setDeviceState(`tamizhAruvi/lamps/lamp${i}`, statusText));
+        promises.push(
+          FirebaseService.setDeviceState(
+            `tamizhAruvi/lamps/lamp${i}`,
+            statusText,
+          ),
+        );
         promises.push(publish(MqttTopics.LAMPS.POWER(i), statusText));
       }
       await Promise.all(promises);
 
       setLamps((prev) => prev.map((lamp) => ({ ...lamp, isPending: false })));
     } catch (error) {
-      console.error('Failed to toggle all lamps:', error);
-      setLamps((prev) => prev.map((lamp) => ({ ...lamp, isOn: !turnOn, isPending: false })));
+      console.error("Failed to toggle all lamps:", error);
+      setLamps((prev) =>
+        prev.map((lamp) => ({ ...lamp, isOn: !turnOn, isPending: false })),
+      );
     }
   };
 
@@ -174,7 +199,7 @@ export default function OilLampsScreen() {
         contentContainerStyle={styles.content}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>குத்துவிளக்கு • Lamps</Text>
+          <Text style={styles.title}>மங்கல விளக்கு</Text>
           <Text style={styles.subtitle}>
             Traditional 9-Flame Stage Lamp Tree
           </Text>
@@ -333,10 +358,10 @@ export default function OilLampsScreen() {
             <Text
               style={[
                 styles.statusValBold,
-                { color: isConnected ? '#059669' : '#e11d48' },
+                { color: isConnected ? "#059669" : "#e11d48" },
               ]}
             >
-              {isConnected ? 'Connected' : 'Disconnected'}
+              {isConnected ? "Connected" : "Disconnected"}
             </Text>
           </View>
         </View>
@@ -348,152 +373,152 @@ export default function OilLampsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: "#f8fafc",
   },
   content: {
-    alignItems: 'center',
+    alignItems: "center",
     padding: 16,
-    paddingBottom: Platform.OS === 'android' ? 90 : 70,
+    paddingBottom: Platform.OS === "android" ? 90 : 70,
   },
   header: {
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: 16,
   },
   title: {
     fontSize: 22,
-    fontWeight: '800',
-    color: '#0f172a',
-    textAlign: 'center',
+    fontWeight: "800",
+    color: "#0f172a",
+    textAlign: "center",
     marginBottom: 4,
     letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 12,
-    fontWeight: '500',
-    color: '#64748b',
-    textAlign: 'center',
+    fontWeight: "500",
+    color: "#64748b",
+    textAlign: "center",
   },
   groupControls: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
     marginBottom: 20,
     gap: 12,
-    width: '100%',
+    width: "100%",
   },
   groupButton: {
     flex: 1,
     paddingVertical: 12,
     paddingHorizontal: 10,
     borderRadius: 14,
-    alignItems: 'center',
-    shadowColor: '#0f172a',
+    alignItems: "center",
+    shadowColor: "#0f172a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 5,
     elevation: 2,
   },
   allOnButton: {
-    backgroundColor: '#d97706',
+    backgroundColor: "#d97706",
     borderWidth: 1,
-    borderColor: '#b45309',
+    borderColor: "#b45309",
   },
   allOffButton: {
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
     borderWidth: 1,
-    borderColor: '#cbd5e1',
+    borderColor: "#cbd5e1",
   },
   groupButtonText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: '#ffffff',
+    fontWeight: "800",
+    color: "#ffffff",
   },
   allOffButtonText: {
-    color: '#1e293b',
+    color: "#1e293b",
   },
   buttonDisabled: {
     opacity: 0.5,
   },
   treeContainer: {
-    width: '100%',
-    alignItems: 'center',
-    position: 'relative',
+    width: "100%",
+    alignItems: "center",
+    position: "relative",
     marginBottom: 16,
   },
   centeredRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
     marginBottom: 4,
   },
   rowContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
     marginBottom: 4,
   },
   horizontalBranch: {
     width: 36,
     height: 4,
-    backgroundColor: '#cbd5e1',
+    backgroundColor: "#cbd5e1",
     marginHorizontal: 4,
     borderRadius: 2,
   },
   verticalBranch: {
     width: 4,
     height: 30,
-    backgroundColor: '#cbd5e1',
+    backgroundColor: "#cbd5e1",
     marginVertical: 3,
     borderRadius: 2,
   },
   statusCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
     padding: 16,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#0f172a',
+    borderColor: "#e2e8f0",
+    shadowColor: "#0f172a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 2,
-    width: '100%',
+    width: "100%",
     marginTop: 4,
   },
   statusTitle: {
     fontSize: 14,
-    fontWeight: '800',
-    color: '#0f172a',
+    fontWeight: "800",
+    color: "#0f172a",
     marginBottom: 10,
     letterSpacing: -0.2,
   },
   statusInfoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
     paddingVertical: 4,
   },
   statusLabel: {
     fontSize: 12,
-    fontWeight: '500',
-    color: '#64748b',
+    fontWeight: "500",
+    color: "#64748b",
   },
   statusValBold: {
     fontSize: 12,
-    fontWeight: '800',
-    color: '#0f172a',
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontWeight: "800",
+    color: "#0f172a",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
   sliderCard: {
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
     padding: 16,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    shadowColor: '#0f172a',
+    borderColor: "#e2e8f0",
+    shadowColor: "#0f172a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 2,
-    width: '100%',
+    width: "100%",
     marginTop: 16,
     marginBottom: 12,
   },

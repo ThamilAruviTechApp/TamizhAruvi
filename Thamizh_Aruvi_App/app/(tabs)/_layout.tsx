@@ -84,11 +84,7 @@ function TabLayout() {
                 borderColor: "#e2e8f0",
               }}
             >
-              <FontAwesome
-                name="cog"
-                size={18}
-                color="#475569"
-              />
+              <FontAwesome name="cog" size={18} color="#475569" />
             </TouchableOpacity>
           </View>
         ),
@@ -99,7 +95,9 @@ function TabLayout() {
         options={{
           title: "Home",
           headerShown: false,
-          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={String(color)} />,
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="home" color={String(color)} />
+          ),
         }}
       />
       <Tabs.Screen
@@ -107,14 +105,16 @@ function TabLayout() {
         options={{
           title: "Photo",
           headerTitle: "Photo Booth Cue",
-          tabBarIcon: ({ color }) => <TabBarIcon name="camera" color={String(color)} />,
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="camera" color={String(color)} />
+          ),
         }}
       />
       <Tabs.Screen
         name="lamps"
         options={{
           title: "Lamps",
-          headerTitle: "குத்துவிளக்கு • Lamps",
+          headerTitle: "மங்கல விளக்கு • Lamps",
           tabBarIcon: ({ color }) => (
             <TabBarIcon name="lightbulb-o" color={String(color)} />
           ),
@@ -123,9 +123,11 @@ function TabLayout() {
       <Tabs.Screen
         name="motor"
         options={{
-          title: "Motor",
-          headerTitle: "Launch Motor Rig",
-          tabBarIcon: ({ color }) => <TabBarIcon name="gears" color={String(color)} />,
+          title: "Book",
+          headerTitle: "Book Launch",
+          tabBarIcon: ({ color }) => (
+            <TabBarIcon name="book" color={String(color)} />
+          ),
         }}
       />
       <Tabs.Screen
