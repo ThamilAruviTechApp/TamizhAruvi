@@ -46,7 +46,7 @@ export default function OilLampsScreen() {
     })),
   );
 
-  const [brightness, setBrightness] = useState<number>(15);
+  const [brightness, setBrightness] = useState<number>(35);
   const debouncedBrightness = useDebounce(brightness, 250);
 
   const isFirstLoad = useRef(true);

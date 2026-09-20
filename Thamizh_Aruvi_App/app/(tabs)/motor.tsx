@@ -42,27 +42,11 @@ export default function MotorScreen() {
     isRunning: false,
   });
 
-  // SFX States (Smoke on GPIO 14, Lights on GPIO 27, 18, 4)
+  // SFX States (Smoke Power GPIO 14, Smoke Trigger GPIO 25, Lights on GPIO 27, 18, 4)
   const [smokeOn, setSmokeOn] = useState(false);
-  const [smokeBurstRemaining, setSmokeBurstRemaining] = useState(0);
   const [lights, setLights] = useState<[boolean, boolean, boolean]>([false, false, false]);
 
   const debouncedSpeed = useDebounce(motorState.speed, 250);
-
-  // Smoke burst countdown timer
-  useEffect(() => {
-    if (smokeBurstRemaining <= 0) return;
-    const timer = setInterval(() => {
-      setSmokeBurstRemaining((prev) => {
-        if (prev <= 1) {
-          setSmokeOn(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [smokeBurstRemaining]);
 
   // Restore saved view mode preference
   useEffect(() => {
@@ -129,12 +113,15 @@ export default function MotorScreen() {
     );
     unsubscribeFunctions.push(powerUnsubscribe);
 
-    // Subscribe to Smoke Machine (GPIO 14)
+    // Subscribe to Smoke Machine (GPIO 14 Power, GPIO 25 0.5s Clock Pulse)
     const smokeUnsubscribe = FirebaseService.motor.subscribeSmoke((value) => {
       if (value !== null) {
-        const active = value.toUpperCase() === "ON";
-        setSmokeOn(active);
-        if (!active) setSmokeBurstRemaining(0);
+        const val = value.toUpperCase();
+        if (val === "DROPPING" || val === "ON") {
+          setSmokeOn(true);
+        } else if (val === "READY" || val === "OFF") {
+          setSmokeOn(false);
+        }
       }
     });
     unsubscribeFunctions.push(smokeUnsubscribe);
@@ -209,7 +196,6 @@ export default function MotorScreen() {
 
     if (direction === "stop") {
       setSmokeOn(false);
-      setSmokeBurstRemaining(0);
       setLights([false, false, false]);
     }
 
@@ -256,34 +242,25 @@ export default function MotorScreen() {
     }
   };
 
-  const handleSmokeBurst = async () => {
-    if (!isUIEnabled(isConnected)) return;
+  const handleSmokeRelease = async () => {
+    if (!isUIEnabled(isConnected) || smokeOn) return;
     setSmokeOn(true);
-    setSmokeBurstRemaining(10);
-    try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      await Promise.all([
-        publish("tamizhAruvi/motor/smoke", "BURST"),
-        FirebaseService.motor.setSmoke("BURST"),
-      ]);
-    } catch (e) {
-      console.error("Failed to trigger smoke burst:", e);
-    }
-  };
 
-  const handleSmokeToggle = async (on: boolean) => {
-    if (!isUIEnabled(isConnected)) return;
-    setSmokeOn(on);
-    if (!on) setSmokeBurstRemaining(0);
     try {
-      Haptics.selectionAsync().catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
       await Promise.all([
-        publish("tamizhAruvi/motor/smoke", on ? "ON" : "OFF"),
-        FirebaseService.motor.setSmoke(on ? "ON" : "OFF"),
+        publish("tamizhAruvi/motor/smoke", "DROP"),
+        FirebaseService.motor.setSmoke("ON"),
       ]);
     } catch (e) {
-      console.error("Failed to toggle smoke:", e);
+      console.error("Failed to trigger smoke drop pulse:", e);
     }
+
+    // Auto-return button to normal ready state after 0.5s clock pulse
+    setTimeout(() => {
+      setSmokeOn(false);
+      FirebaseService.motor.setSmoke("OFF").catch(() => {});
+    }, 600);
   };
 
   const handleAllLightsToggle = async (on: boolean) => {
@@ -465,7 +442,7 @@ export default function MotorScreen() {
                 </View>
               </View>
 
-              {/* 1. Smoke / Fog Machine Module (GPIO 14) */}
+              {/* 1. Smoke / Fog Machine Module (GPIO 14 Power, GPIO 25 0.5s Clock Pulse) */}
               <View style={styles.sfxModuleBox}>
                 <View style={styles.moduleHeaderRow}>
                   <View style={styles.moduleTitleRow}>
@@ -475,8 +452,11 @@ export default function MotorScreen() {
                       color={smokeOn ? "#d97706" : "#64748b"}
                     />
                     <Text style={styles.moduleTitle}>Fog Machine</Text>
-                    <View style={styles.pinTag}>
-                      <Text style={styles.pinTagText}>GPIO 14</Text>
+                    <View style={styles.pinTagPower}>
+                      <Text style={styles.pinTagPowerText}>PWR: P14 (ALWAYS ON)</Text>
+                    </View>
+                    <View style={styles.pinTagTrigger}>
+                      <Text style={styles.pinTagTriggerText}>CLOCK: P25 (0.5s LOW)</Text>
                     </View>
                   </View>
 
@@ -498,69 +478,78 @@ export default function MotorScreen() {
                         { color: smokeOn ? "#b45309" : "#64748b" },
                       ]}
                     >
-                      {smokeBurstRemaining > 0
-                        ? `BURST: ${smokeBurstRemaining}s`
-                        : smokeOn
-                        ? "ACTIVE"
-                        : "READY"}
+                      {smokeOn ? "0.5s LOW PULSE" : "READY (P25 HIGH)"}
                     </Text>
                   </View>
                 </View>
 
-                {/* Symmetrical Dual Action Buttons */}
-                <View style={styles.sfxButtonsRow}>
-                  <TouchableOpacity
+                {/* Single Fog Drop Clock Trigger Button */}
+                <TouchableOpacity
+                  style={[
+                    styles.fogToggleBtn,
+                    smokeOn ? styles.fogToggleBtnActive : styles.fogToggleBtnInactive,
+                    (!isUIEnabled(isConnected) || smokeOn) && styles.buttonDisabled,
+                  ]}
+                  onPress={handleSmokeRelease}
+                  disabled={!isUIEnabled(isConnected) || smokeOn}
+                  activeOpacity={0.85}
+                  accessibilityLabel={smokeOn ? "Dropping Fog (0.5s Low Pulse Active)" : "Release Fog Drop Clock Pulse"}
+                  accessibilityRole="button"
+                >
+                  <View
                     style={[
-                      styles.sfxBurstBtn,
-                      smokeBurstRemaining > 0 && styles.sfxBurstBtnActive,
-                      !isUIEnabled(isConnected) && styles.buttonDisabled,
+                      styles.fogIconWrap,
+                      smokeOn ? styles.fogIconWrapActive : styles.fogIconWrapInactive,
                     ]}
-                    onPress={handleSmokeBurst}
-                    disabled={!isUIEnabled(isConnected)}
-                    activeOpacity={0.8}
                   >
                     <Ionicons
-                      name="timer-outline"
-                      size={16}
-                      color={smokeBurstRemaining > 0 ? "#ffffff" : "#d97706"}
+                      name={smokeOn ? "cloudy" : "cloudy-outline"}
+                      size={20}
+                      color={smokeOn ? "#ffffff" : "#d97706"}
                     />
-                    <Text
-                      style={[
-                        styles.sfxBurstBtnText,
-                        smokeBurstRemaining > 0 && styles.sfxBurstBtnTextActive,
-                      ]}
-                    >
-                      {smokeBurstRemaining > 0
-                        ? `Fogging ${smokeBurstRemaining}s...`
-                        : "10s Fog Burst"}
-                    </Text>
-                  </TouchableOpacity>
+                  </View>
 
-                  <TouchableOpacity
-                    style={[
-                      styles.sfxToggleBtn,
-                      smokeOn && smokeBurstRemaining === 0 && styles.sfxToggleBtnActive,
-                      !isUIEnabled(isConnected) && styles.buttonDisabled,
-                    ]}
-                    onPress={() => handleSmokeToggle(!smokeOn)}
-                    disabled={!isUIEnabled(isConnected)}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons
-                      name="power"
-                      size={15}
-                      color={smokeOn && smokeBurstRemaining === 0 ? "#ffffff" : "#475569"}
-                    />
+                  <View style={styles.fogBtnTextGroup}>
                     <Text
                       style={[
-                        styles.sfxToggleBtnText,
-                        smokeOn && smokeBurstRemaining === 0 && styles.sfxToggleBtnTextActive,
+                        styles.fogMainText,
+                        smokeOn ? styles.fogMainTextActive : styles.fogMainTextInactive,
                       ]}
                     >
-                      {smokeOn && smokeBurstRemaining === 0 ? "Fog: ON (Stop)" : "Continuous ON"}
+                      {smokeOn ? "DROPPING FOG (0.5s LOW)..." : "RELEASE FOG DROP (0.5s PULSE)"}
                     </Text>
-                  </TouchableOpacity>
-                </View>
+                    <Text
+                      style={[
+                        styles.fogSubText,
+                        smokeOn ? styles.fogSubTextActive : styles.fogSubTextInactive,
+                      ]}
+                    >
+                      {smokeOn
+                        ? "P25 LOW active • Fog releasing on drop pulse..."
+                        : "P25 idle HIGH • Tap to drop 0.5s LOW clock signal"}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.fogSwitchIndicator,
+                      smokeOn
+                        ? styles.fogSwitchIndicatorActive
+                        : styles.fogSwitchIndicatorInactive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.fogSwitchText,
+                        smokeOn
+                          ? styles.fogSwitchTextActive
+                          : styles.fogSwitchTextInactive,
+                      ]}
+                    >
+                      {smokeOn ? "PULSE" : "DROP"}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* 2. Stage Lights Module (GPIO 27, 18, 4) */}
@@ -681,7 +670,7 @@ export default function MotorScreen() {
               isOnline={isMotorOnline}
               topic="tamizhAruvi/motor/online"
               icon="rocket-outline"
-              subtitle="ESP32 Multi-Pin Rig: Motor (P26), Smoke (P14), Lights (P27,18,4)"
+              subtitle="ESP32 Launch Rig: Motor (P26), Smoke (P14, P25), Lights (P27,18,4)"
               extraRows={[
                 {
                   label: "Motor Rig",
@@ -697,10 +686,8 @@ export default function MotorScreen() {
                 {
                   label: "Smoke Machine",
                   value: smokeOn
-                    ? smokeBurstRemaining > 0
-                      ? `BURST ACTIVE: ${smokeBurstRemaining}s (P14)`
-                      : "ACTIVE (P14)"
-                    : "OFF (P14)",
+                    ? "0.5s LOW PULSE ACTIVE (P25 LOW, P14 PWR)"
+                    : "READY / IDLE (P25 HIGH, P14 PWR)",
                   color: smokeOn ? "#d97706" : "#64748b",
                   bold: true,
                 },
@@ -998,17 +985,34 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#1e293b",
   },
-  pinTag: {
-    backgroundColor: "#e2e8f0",
+  pinTagPower: {
+    backgroundColor: "#fef3c7",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
     marginLeft: 2,
+    borderWidth: 0.5,
+    borderColor: "#fde68a",
   },
-  pinTagText: {
-    fontSize: 10,
+  pinTagPowerText: {
+    fontSize: 9.5,
     fontWeight: "800",
-    color: "#475569",
+    color: "#b45309",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  pinTagTrigger: {
+    backgroundColor: "#e0e7ff",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginLeft: 2,
+    borderWidth: 0.5,
+    borderColor: "#c7d2fe",
+  },
+  pinTagTriggerText: {
+    fontSize: 9.5,
+    fontWeight: "800",
+    color: "#4338ca",
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
   sfxStatusBadge: {
@@ -1029,62 +1033,90 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
-  sfxButtonsRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  sfxBurstBtn: {
-    flex: 1,
+  fogToggleBtn: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: "#ffffff",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     borderWidth: 1.5,
+    gap: 12,
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+  fogToggleBtnInactive: {
+    backgroundColor: "#ffffff",
+    borderColor: "#e2e8f0",
+  },
+  fogToggleBtnActive: {
+    backgroundColor: "#fffbeb",
     borderColor: "#f59e0b",
-    paddingVertical: 10,
-    borderRadius: 10,
     shadowColor: "#f59e0b",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 1,
+    shadowOpacity: 0.2,
   },
-  sfxBurstBtnActive: {
+  fogIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  fogIconWrapInactive: {
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: "#fde68a",
+  },
+  fogIconWrapActive: {
     backgroundColor: "#d97706",
-    borderColor: "#b45309",
-    shadowOpacity: 0.25,
   },
-  sfxBurstBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
+  fogBtnTextGroup: {
+    flex: 1,
+  },
+  fogMainText: {
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+  },
+  fogMainTextInactive: {
+    color: "#1e293b",
+  },
+  fogMainTextActive: {
+    color: "#92400e",
+  },
+  fogSubText: {
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 14,
+  },
+  fogSubTextInactive: {
+    color: "#64748b",
+  },
+  fogSubTextActive: {
     color: "#b45309",
   },
-  sfxBurstBtnTextActive: {
-    color: "#ffffff",
+  fogSwitchIndicator: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
-  sfxToggleBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    paddingVertical: 10,
-    borderRadius: 10,
+  fogSwitchIndicatorInactive: {
+    backgroundColor: "#f1f5f9",
   },
-  sfxToggleBtnActive: {
-    backgroundColor: "#059669",
-    borderColor: "#047857",
+  fogSwitchIndicatorActive: {
+    backgroundColor: "#d97706",
   },
-  sfxToggleBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#475569",
+  fogSwitchText: {
+    fontSize: 11,
+    fontWeight: "800",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
-  sfxToggleBtnTextActive: {
+  fogSwitchTextInactive: {
+    color: "#64748b",
+  },
+  fogSwitchTextActive: {
     color: "#ffffff",
   },
   allLightsBtn: {

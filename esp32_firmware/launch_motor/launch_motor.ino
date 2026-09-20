@@ -17,15 +17,16 @@ const char* MQTT_CLIENT_ID = "esp32_launch_motor_01";
 //              HARDWARE PINS (CUSTOM BOARD)
 // =====================================================
 // 1. Motor Forward Only:
-#define PIN_MOTOR_FWD  26   // GPIO 26 -> L298N IN (Forward Curtain Launch)
+#define PIN_MOTOR_FWD      26   // GPIO 26 -> L298N IN (Forward Curtain Launch)
 
 // 2. Smoke / Fog Machine:
-#define PIN_SMOKE      14   // GPIO 14 -> Smoke Machine Relay / Trigger
+#define PIN_SMOKE_POWER    14   // GPIO 14 -> Continuous Power (ALWAYS ON for Smoker Current)
+#define PIN_SMOKE_TRIGGER  25   // GPIO 25 -> On/Off Relay (Releases Fog)
 
 // 3. Stage Lights (3 independent channels):
-#define PIN_LIGHT_1    27   // GPIO 27 -> Stage Spotlight 1
-#define PIN_LIGHT_2    18   // GPIO 18 -> Stage Spotlight 2
-#define PIN_LIGHT_3     4   // GPIO 4  -> Stage Spotlight 3
+#define PIN_LIGHT_1        27   // GPIO 27 -> Stage Spotlight 1
+#define PIN_LIGHT_2        18   // GPIO 18 -> Stage Spotlight 2
+#define PIN_LIGHT_3         4   // GPIO 4  -> Stage Spotlight 3
 
 const int lightPins[3] = { PIN_LIGHT_1, PIN_LIGHT_2, PIN_LIGHT_3 };
 bool lightStates[3]   = { false, false, false };
@@ -42,7 +43,7 @@ const char* TOPIC_TIMEOUT        = "tamizhAruvi/motor/timeout";        // Auto-s
 const char* TOPIC_ONLINE         = "tamizhAruvi/motor/online";         // "ONLINE", "OFFLINE"
 const char* TOPIC_HEARTBEAT      = "tamizhAruvi/motor/heartbeat";      // Pulse every 3s
 
-const char* TOPIC_SMOKE          = "tamizhAruvi/motor/smoke";          // "BURST", "ON", "OFF"
+const char* TOPIC_SMOKE          = "tamizhAruvi/motor/smoke";          // "ON", "OFF"
 const char* TOPIC_SMOKE_STATUS   = "tamizhAruvi/motor/smoke/status";   // "ON", "OFF"
 
 const char* TOPIC_LIGHTS_ALL     = "tamizhAruvi/motor/lights/all";     // "ON", "OFF"
@@ -53,15 +54,17 @@ const char* TOPIC_LIGHT_3        = "tamizhAruvi/motor/lights/3";       // "ON", 
 // =====================================================
 //                 TIMING & STATE CONFIG
 // =====================================================
-unsigned long motorRunDuration = 5000; // Default 5 seconds auto-stop
+unsigned long motorRunDuration = 10000; // Default 10 seconds auto-stop
 bool motorRunning = false;
 unsigned long motorStartTime = 0;
-int motorSpeed = 75; // Default speed percentage (0 - 100)
+int motorSpeed = 50; // Default speed percentage (0 - 100)
 
-// Smoke timer state
-bool smokeActive = false;
-unsigned long smokeStartTime = 0;
-unsigned long smokeDuration = 10000; // 10 seconds burst
+// Smoke trigger clock pulse state:
+// Pin 14: Always HIGH (Continuous heating power for smoker)
+// Pin 25: Default idle HIGH. When triggered, drops to LOW for 0.5s (500ms), then returns to HIGH.
+bool smokePulseActive = false;
+unsigned long smokePulseStartTime = 0;
+const unsigned long SMOKE_PULSE_DURATION_MS = 500; // 0.5 second LOW drop pulse
 
 unsigned long lastMqttAttempt = 0;
 unsigned long lastHeartbeat = 0;
@@ -136,27 +139,39 @@ void updateMotorTimeout() {
 }
 
 // =====================================================
-//                  SMOKE CONTROL (GPIO 14)
+//           SMOKE / FOG MACHINE (GPIO 14 & 25)
 // =====================================================
-void setSmoke(bool on, unsigned long durationMs = 0) {
-  smokeActive = on;
-  smokeDuration = durationMs;
-  smokeStartTime = millis();
+// GPIO 14: Continuous power (ALWAYS HIGH)
+// GPIO 25: Active-LOW clock pulse (Default HIGH -> 0.5s LOW -> Back to HIGH)
+void triggerSmokePulse() {
+  // Ensure GPIO 14 continuous power is HIGH
+  digitalWrite(PIN_SMOKE_POWER, HIGH);
 
-  digitalWrite(PIN_SMOKE, on ? HIGH : LOW);
-  Serial.printf("[SMOKE] GPIO 14 -> %s (Duration: %lu ms)\n", on ? "ON" : "OFF", durationMs);
+  // Pull GPIO 25 LOW for 0.5 sec clock signal
+  digitalWrite(PIN_SMOKE_TRIGGER, LOW);
+  smokePulseActive = true;
+  smokePulseStartTime = millis();
+
+  Serial.println("[SMOKE] Triggered! GPIO 25 clock signal pulled LOW for 0.5s to release fog...");
 
   if (mqtt.connected()) {
-    mqtt.publish(TOPIC_SMOKE_STATUS, on ? "ON" : "OFF", true);
+    mqtt.publish(TOPIC_SMOKE_STATUS, "DROPPING", true);
   }
 }
 
-void updateSmokeTimeout() {
-  if (!smokeActive || smokeDuration == 0) return;
+void updateSmokePulse() {
+  if (!smokePulseActive) return;
 
-  if (millis() - smokeStartTime >= smokeDuration) {
-    Serial.println("[SMOKE] Burst timer completed. Turning off.");
-    setSmoke(false, 0);
+  if (millis() - smokePulseStartTime >= SMOKE_PULSE_DURATION_MS) {
+    // 0.5s LOW pulse finished -> Return GPIO 25 back to HIGH
+    digitalWrite(PIN_SMOKE_TRIGGER, HIGH);
+    smokePulseActive = false;
+
+    Serial.println("[SMOKE] 0.5s clock pulse complete! GPIO 25 returned to HIGH (Ready).");
+
+    if (mqtt.connected()) {
+      mqtt.publish(TOPIC_SMOKE_STATUS, "READY", true);
+    }
   }
 }
 
@@ -198,7 +213,9 @@ void setAllLights(bool on) {
 void emergencyStopAll() {
   Serial.println("[SAFETY] EMERGENCY STOP TRIGGERED! HALTING ALL PERIPHERALS!");
   stopMotor();
-  setSmoke(false, 0);
+  // Return GPIO 25 back to idle HIGH
+  digitalWrite(PIN_SMOKE_TRIGGER, HIGH);
+  smokePulseActive = false;
   setAllLights(false);
 }
 
@@ -257,14 +274,17 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // 5. SMOKE MACHINE (GPIO 14)
+  // 5. SMOKE MACHINE (GPIO 14 Power, GPIO 25 0.5s LOW Clock Pulse)
   if (topicStr.endsWith("/motor/smoke")) {
-    if (upperMsg == "BURST") {
-      setSmoke(true, 10000); // 10 seconds auto-shutoff burst
-    } else if (upperMsg == "ON" || upperMsg == "1" || upperMsg == "TRUE") {
-      setSmoke(true, 0);    // Continuous until toggled off
-    } else if (upperMsg == "OFF" || upperMsg == "0" || upperMsg == "FALSE") {
-      setSmoke(false, 0);
+    if (upperMsg == "DROP" || upperMsg == "RELEASE" || upperMsg == "TRIGGER" ||
+        upperMsg == "PULSE" || upperMsg == "ON" || upperMsg == "1" || upperMsg == "BURST") {
+      triggerSmokePulse();
+    } else if (upperMsg == "STOP" || upperMsg == "OFF" || upperMsg == "0") {
+      digitalWrite(PIN_SMOKE_TRIGGER, HIGH);
+      smokePulseActive = false;
+      if (mqtt.connected()) {
+        mqtt.publish(TOPIC_SMOKE_STATUS, "READY", true);
+      }
     }
     return;
   }
@@ -365,8 +385,8 @@ void setup() {
 
   Serial.println("\n=================================");
   Serial.println("   Thamizharuvi 2026 Launch Rig  ");
-  Serial.println("   Motor (P26) | Smoke (P14)    ");
-  Serial.println("   Lights (P27, P18, P4)         ");
+  Serial.println("   Motor (P26) | Smoke Pwr (P14) ");
+  Serial.println("   Smoke Trig (P25) | Lights     ");
   Serial.println("=================================");
 
   // Initialize motor pin (Forward only on GPIO 26)
@@ -374,9 +394,14 @@ void setup() {
   digitalWrite(PIN_MOTOR_FWD, LOW);
   analogWrite(PIN_MOTOR_FWD, 0);
 
-  // Initialize smoke machine pin (GPIO 14)
-  pinMode(PIN_SMOKE, OUTPUT);
-  digitalWrite(PIN_SMOKE, LOW);
+  // Initialize smoke machine pins:
+  // GPIO 14: Always ON (Continuous heating power for smoker)
+  pinMode(PIN_SMOKE_POWER, OUTPUT);
+  digitalWrite(PIN_SMOKE_POWER, HIGH);
+
+  // GPIO 25: Active-LOW Clock Signal (Default HIGH -> 0.5s LOW on trigger -> Back to HIGH)
+  pinMode(PIN_SMOKE_TRIGGER, OUTPUT);
+  digitalWrite(PIN_SMOKE_TRIGGER, HIGH); // Default HIGH!
 
   // Initialize 3 stage light pins (GPIO 27, 18, 4)
   for (int i = 0; i < 3; i++) {
@@ -414,5 +439,5 @@ void loop() {
 
   // Service non-blocking auto-stop timers
   updateMotorTimeout();
-  updateSmokeTimeout();
+  updateSmokePulse();
 }
