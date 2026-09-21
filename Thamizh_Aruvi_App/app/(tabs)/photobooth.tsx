@@ -129,23 +129,29 @@ export default function PhotoBoothScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <StatusBar style="auto" />
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.content}>
+      <StatusBar style="dark" />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        style={styles.scrollView}
+        contentContainerStyle={styles.content}
+      >
         <View style={styles.header}>
-          <Text style={styles.title}>Photo Booth</Text>
-          <Text style={styles.subtitle}>Configure the photo booth lighting</Text>
+          <Text style={styles.title}>Photo Booth Cue</Text>
+          <Text style={styles.subtitle}>
+            Strobe, Ambient Shutter & Stage Flash Calibration
+          </Text>
         </View>
 
         {/* Main Controls */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Main Controls</Text>
+          <Text style={styles.cardTitle}>Shutter & Strobe Power</Text>
           <View style={styles.controlRow}>
-            <Text style={styles.controlLabel}>Power</Text>
+            <Text style={styles.controlLabel}>Trigger Flash Power</Text>
             <Switch
               value={photoBoothState.isOn}
               onValueChange={handlePowerToggle}
-              trackColor={{ false: Theme.colors.gray, true: Theme.colors.primary }}
-              thumbColor={Theme.colors.white}
+              trackColor={{ false: '#cbd5e1', true: '#ea580c' }}
+              thumbColor={'#ffffff'}
               disabled={!isUIEnabled(isConnected)}
             />
           </View>
@@ -161,7 +167,7 @@ export default function PhotoBoothScreen() {
 
         {/* Pattern Selector */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Light Pattern</Text>
+          <Text style={styles.cardTitle}>Flash Pattern Mode</Text>
           <PatternPicker
             patterns={PHOTO_PATTERNS}
             selectedPattern={photoBoothState.pattern}
@@ -172,32 +178,49 @@ export default function PhotoBoothScreen() {
 
         {/* Actions */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Actions</Text>
+          <Text style={styles.cardTitle}>Calibration Actions</Text>
           <TouchableOpacity
             style={[
-              styles.button,
               styles.resetButton,
-              (!isUIEnabled(isConnected)) && styles.buttonDisabled,
+              !isUIEnabled(isConnected) && styles.buttonDisabled,
             ]}
             onPress={handleReset}
             disabled={!isUIEnabled(isConnected)}
+            activeOpacity={0.85}
           >
-            <Text style={styles.buttonText}>Reset Settings</Text>
+            <Text style={styles.resetButtonText}>Reset Booth Defaults</Text>
           </TouchableOpacity>
         </View>
 
         {/* Status Display */}
         <View style={styles.card}>
-          <Text style={styles.statusTitle}>Photo Booth Status</Text>
-          <Text style={styles.statusText}>
-            Power: {photoBoothState.isOn ? 'On' : 'Off'}
-          </Text>
-          <Text style={styles.statusText}>
-            Brightness: {photoBoothState.brightness}%
-          </Text>
-          <Text style={styles.statusText}>
-            Connection: {isConnected ? 'Connected' : 'Disconnected'}
-          </Text>
+          <Text style={styles.statusTitle}>Photobooth Telemetry</Text>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Shutter State</Text>
+            <Text
+              style={[
+                styles.statusValBold,
+                { color: photoBoothState.isOn ? '#059669' : '#64748b' },
+              ]}
+            >
+              {photoBoothState.isOn ? 'ARMED / ON' : 'STANDBY'}
+            </Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Flash Intensity</Text>
+            <Text style={styles.statusValBold}>{photoBoothState.brightness}%</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Network Mesh</Text>
+            <Text
+              style={[
+                styles.statusValBold,
+                { color: isConnected ? '#059669' : '#e11d48' },
+              ]}
+            >
+              {isConnected ? 'ONLINE' : 'DISCONNECTED'}
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -207,92 +230,105 @@ export default function PhotoBoothScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Theme.colors.background,
+    backgroundColor: '#f8fafc',
   },
   scrollView: {
     flex: 1,
   },
   content: {
-    padding: Theme.spacing.md,
-    paddingBottom: Platform.OS === 'android' ? Theme.spacing['4xl'] : Theme.spacing['2xl'],
+    padding: 16,
+    paddingBottom: Platform.OS === 'android' ? 90 : 70,
   },
   header: {
     alignItems: 'center',
-    marginBottom: Theme.spacing.lg,
+    marginBottom: 16,
   },
   title: {
-    fontSize: Theme.fonts.size.title,
-    fontWeight: Theme.fonts.weight.bold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.primary,
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0f172a',
     textAlign: 'center',
-    marginBottom: Theme.spacing.xs,
+    marginBottom: 4,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
     textAlign: 'center',
-    marginBottom: Theme.spacing.xl,
   },
   card: {
-    backgroundColor: Theme.colors.white,
-    borderRadius: Theme.borderRadius.lg,
-    padding: Theme.spacing.md,
-    marginBottom: Theme.spacing.lg,
-    ...Theme.shadows.md,
+    backgroundColor: '#ffffff',
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
   },
   cardTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.md,
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 12,
+    letterSpacing: -0.2,
   },
   controlRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Theme.spacing.sm,
+    marginBottom: 8,
   },
   sliderControlRow: {
     alignItems: 'stretch',
-    marginBottom: Theme.spacing.sm,
+    marginTop: 4,
   },
   controlLabel: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.textSecondary,
-  },
-  statusTitle: {
-    fontSize: Theme.fonts.size.lg,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.md,
-  },
-  statusText: {
-    fontSize: Theme.fonts.size.md,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.black,
-    marginBottom: Theme.spacing.xs,
-  },
-  button: {
-    backgroundColor: Theme.colors.primary,
-    borderRadius: Theme.borderRadius.md,
-    padding: Theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: Theme.spacing.sm,
-  },
-  buttonText: {
-    fontSize: Theme.fonts.size.md,
-    fontWeight: Theme.fonts.weight.semibold,
-    fontFamily: Theme.fonts.family.regular,
-    color: Theme.colors.white,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#334155',
   },
   resetButton: {
-    backgroundColor: Theme.colors.danger,
+    backgroundColor: '#fff1f2',
+    borderWidth: 1,
+    borderColor: '#fecdd3',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  resetButtonText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#be123c',
+  },
+  statusTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 10,
+    letterSpacing: -0.2,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  statusLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  statusValBold: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0f172a',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   buttonDisabled: {
     opacity: 0.5,

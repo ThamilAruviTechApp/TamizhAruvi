@@ -98,8 +98,8 @@ const styles = StyleSheet.create({
     ...Theme.shadows.sm,
   },
   selectedPatternButton: {
-    backgroundColor: Theme.colors.accent,
-    borderColor: Theme.colors.primary,
+    backgroundColor: '#eef2ff',
+    borderColor: '#4f46e5',
   },
   disabledButton: {
     opacity: 0.5,
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   selectedPatternName: {
-    color: Theme.colors.primary,
+    color: '#4f46e5',
     fontWeight: Theme.fonts.weight.bold,
   },
 });

@@ -1,39 +1,62 @@
-import { getStatus } from '@/src/services/api';
+import { addStatusListener } from '@/src/services/api';
+import { MqttStatus } from '@/src/services/mqtt';
+import { blccWs, BlccWsStatus } from '@/src/services/blccWebSocket';
+import { FirebaseService } from '@/src/services/firebase';
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
-
-type MqttStatus = 'connected' | 'disconnected' | 'connecting' | 'error';
 
 interface ConnectionContextType {
   connectionStatus: MqttStatus;
   isConnected: boolean;
+  pythonStatus: BlccWsStatus;
+  isPythonConnected: boolean;
+  isFirebaseSyncEnabled: boolean;
 }
 
 const ConnectionContext = createContext<ConnectionContextType | undefined>(undefined);
 
 export const ConnectionProvider = ({ children }: { children: ReactNode }) => {
   const [connectionStatus, setConnectionStatus] = useState<MqttStatus>('disconnected');
+  const [pythonStatus, setPythonStatus] = useState<BlccWsStatus>(blccWs.getStatus());
+  const [isFirebaseSyncEnabled, setIsFirebaseSyncEnabled] = useState<boolean>(
+    FirebaseService.isSyncEnabled()
+  );
 
   useEffect(() => {
-    const checkStatus = async () => {
-      try {
-        const response = await getStatus();
-        setConnectionStatus(response.status);
-      } catch (error) {
-        console.error('Error getting status in ConnectionProvider:', error);
-        setConnectionStatus('error');
-      }
+    // Subscribe to immediate event-driven status changes from MQTT client
+    const unsubscribeMqtt = addStatusListener((status) => {
+      setConnectionStatus(status);
+    });
+
+    // Subscribe to immediate event-driven status changes from BLCC Python WebSocket
+    const unsubscribePy = blccWs.addStatusListener((status) => {
+      setPythonStatus(status);
+    });
+
+    // Subscribe to immediate event-driven status changes from Firebase synchronization
+    const unsubscribeFirebase = FirebaseService.addSyncListener((enabled) => {
+      setIsFirebaseSyncEnabled(enabled);
+    });
+
+    return () => {
+      unsubscribeMqtt();
+      unsubscribePy();
+      unsubscribeFirebase();
     };
-
-    checkStatus(); // Initial check
-    const interval = setInterval(checkStatus, 3000); // Poll every 3 seconds
-
-    return () => clearInterval(interval);
   }, []);
 
   const isConnected = connectionStatus === 'connected';
+  const isPythonConnected = pythonStatus === 'connected';
 
   return (
-    <ConnectionContext.Provider value={{ connectionStatus, isConnected }}>
+    <ConnectionContext.Provider
+      value={{
+        connectionStatus,
+        isConnected,
+        pythonStatus,
+        isPythonConnected,
+        isFirebaseSyncEnabled,
+      }}
+    >
       {children}
     </ConnectionContext.Provider>
   );
