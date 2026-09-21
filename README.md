@@ -279,7 +279,3 @@ TamizhAruvi/
 
 ---
 
-## 👥 Contributors & Maintainers
-
-* **Sukithan Thillainathan** ([@Sukithan](https://github.com/Sukithan))
-* **Organization**: [ThamilAruviTechApp](https://github.com/ThamilAruviTechApp)
