@@ -194,13 +194,9 @@ export default function MotorScreen() {
       speed: isOpening ? prev.speed || 75 : 0,
     }));
 
-    if (direction === "stop") {
-      setSmokeOn(false);
-      setLights([false, false, false]);
-    }
-
+    // Motor stop should ONLY halt the motor - preserve stage lights and smoke states
     try {
-      // Send MQTT commands for immediate hardware control
+      // Send MQTT commands for immediate hardware control (motor only)
       await Promise.all([
         publish("tamizhAruvi/motor/direction", direction),
         publish("tamizhAruvi/motor/command", direction.toUpperCase()),
@@ -209,9 +205,6 @@ export default function MotorScreen() {
           ? [
               publish("tamizhAruvi/motor/speed", "0"),
               publish("tamizhAruvi/motor/command", "STOP"),
-              publish("tamizhAruvi/motor/smoke", "OFF"),
-              publish("tamizhAruvi/motor/lights/all", "OFF"),
-              publish("tamizhAruvi/system/emergency-stop", "TRIGGERED"),
             ]
           : []),
       ]);
@@ -233,7 +226,7 @@ export default function MotorScreen() {
         ...(direction === "stop"
           ? [
               FirebaseService.setDeviceState("tamizhAruvi/motor/speed", "0"),
-              FirebaseService.motor.emergencyStop(),
+              FirebaseService.setDeviceState("tamizhAruvi/motor/command", "STOP"),
             ]
           : []),
       ]);

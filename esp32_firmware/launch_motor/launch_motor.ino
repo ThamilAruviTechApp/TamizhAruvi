@@ -54,10 +54,10 @@ const char* TOPIC_LIGHT_3        = "tamizhAruvi/motor/lights/3";       // "ON", 
 // =====================================================
 //                 TIMING & STATE CONFIG
 // =====================================================
-unsigned long motorRunDuration = 10000; // Default 10 seconds auto-stop
+unsigned long motorRunDuration = 5000; // Default 10 seconds auto-stop
 bool motorRunning = false;
 unsigned long motorStartTime = 0;
-int motorSpeed = 50; // Default speed percentage (0 - 100)
+int motorSpeed = 100; // Default speed percentage (0 - 100)
 
 // Smoke trigger clock pulse state:
 // Pin 14: Always HIGH (Continuous heating power for smoker)
@@ -167,7 +167,7 @@ void updateSmokePulse() {
     digitalWrite(PIN_SMOKE_TRIGGER, HIGH);
     smokePulseActive = false;
 
-    Serial.println("[SMOKE] 0.5s clock pulse complete! GPIO 25 returned to HIGH (Ready).");
+    Serial.println("[SMOKE] 0.5s clock pulse complete! GPIO 25 returned  to HIGH (Ready).");
 
     if (mqtt.connected()) {
       mqtt.publish(TOPIC_SMOKE_STATUS, "READY", true);
@@ -211,12 +211,12 @@ void setAllLights(bool on) {
 //               EMERGENCY STOP (HALT ALL)
 // =====================================================
 void emergencyStopAll() {
-  Serial.println("[SAFETY] EMERGENCY STOP TRIGGERED! HALTING ALL PERIPHERALS!");
+  Serial.println("[SAFETY] EMERGENCY STOP TRIGGERED! HALTING MOTOR & SMOKE!");
   stopMotor();
   // Return GPIO 25 back to idle HIGH
   digitalWrite(PIN_SMOKE_TRIGGER, HIGH);
   smokePulseActive = false;
-  setAllLights(false);
+  // Stage lights (GPIO 27, 18, 4) remain independent and are NOT shut down
 }
 
 // =====================================================

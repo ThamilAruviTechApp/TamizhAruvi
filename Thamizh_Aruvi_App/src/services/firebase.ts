@@ -307,11 +307,18 @@ export const FirebaseService = {
 
   // Helper functions for specific device types
   lamps: {
-    setLampState: (lampId: number, state: "ON" | "OFF") =>
-      FirebaseService.setDeviceState(
-        `tamizhAruvi/lamps/${lampId}/power`,
-        state,
-      ),
+    setLampState: async (lampId: number, state: "ON" | "OFF") => {
+      await Promise.all([
+        FirebaseService.setDeviceState(
+          `tamizhAruvi/lamps/lamp${lampId}`,
+          state,
+        ),
+        FirebaseService.setDeviceState(
+          `tamizhAruvi/lamps/${lampId}/power`,
+          state,
+        ),
+      ]);
+    },
 
     setAllLampsState: (state: "ON" | "OFF") =>
       FirebaseService.setDeviceState("tamizhAruvi/lamps/all/power", state),
@@ -321,7 +328,7 @@ export const FirebaseService = {
       callback: (state: string | null) => void,
     ) =>
       FirebaseService.subscribeToDeviceState(
-        `tamizhAruvi/lamps/${lampId}/power`,
+        `tamizhAruvi/lamps/lamp${lampId}`,
         callback,
       ),
   },

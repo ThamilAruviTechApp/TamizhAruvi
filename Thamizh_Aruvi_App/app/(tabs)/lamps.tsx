@@ -30,6 +30,41 @@ interface LampState {
   isPending: boolean;
 }
 
+// Button -> Physical Lamp mapping pattern:
+// Button 1 -> Lamp 1
+// Button 2 -> Lamp 2
+// Button 3 -> Lamp 3
+// Button 4 -> Lamp 4
+// Button 5 -> Lamp 6
+// Button 6 -> Lamp 7
+// Button 7 -> Lamp 8
+// Button 8 -> Lamp 9
+// Button 9 -> Lamp 9
+const BUTTON_TO_LAMP_MAP: Record<number, number> = {
+  1: 1,
+  2: 2,
+  3: 3,
+  4: 4,
+  5: 6,
+  6: 7,
+  7: 8,
+  8: 9,
+  9: 9,
+};
+
+// Physical Lamp -> Buttons that control and display it
+const LAMP_TO_BUTTONS_MAP: Record<number, number[]> = {
+  1: [1],
+  2: [2],
+  3: [3],
+  4: [4],
+  5: [], // Lamp 5 is skipped
+  6: [5],
+  7: [6],
+  8: [7],
+  9: [8, 9],
+};
+
 const VIEW_MODE_KEY = "tamizh_lamps_view_mode";
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -59,37 +94,61 @@ export default function OilLampsScreen() {
           setViewMode(saved);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const handleModeChange = (mode: "guest" | "team") => {
     setViewMode(mode);
     try {
-      Haptics.selectionAsync().catch(() => {});
+      Haptics.selectionAsync().catch(() => { });
     } catch {
       // ignore
     }
-    AsyncStorage.setItem(VIEW_MODE_KEY, mode).catch(() => {});
+    AsyncStorage.setItem(VIEW_MODE_KEY, mode).catch(() => { });
   };
 
-  // Subscribe to Firebase state changes
+  // Subscribe to Firebase state changes & initial load
   useEffect(() => {
     const unsubscribeFunctions: (() => void)[] = [];
 
-    for (let i = 1; i <= 9; i++) {
+    for (let physicalLampId = 1; physicalLampId <= 9; physicalLampId++) {
       const unsubscribe = FirebaseService.subscribeToDeviceState(
-        `tamizhAruvi/lamps/lamp${i}`,
+        `tamizhAruvi/lamps/lamp${physicalLampId}`,
         (value) => {
           if (isFirstLoad.current) return;
           const isOn = value === "ON";
+          const affectedButtons = LAMP_TO_BUTTONS_MAP[physicalLampId] || [];
+          if (affectedButtons.length === 0) return;
+
           setLamps((prev) =>
             prev.map((lamp) =>
-              lamp.id === i ? { ...lamp, isOn, isPending: false } : lamp,
+              affectedButtons.includes(lamp.id)
+                ? { ...lamp, isOn, isPending: false }
+                : lamp,
             ),
           );
         },
       );
       unsubscribeFunctions.push(unsubscribe);
+
+      // Initial fetch of physical lamp state to sync UI
+      FirebaseService.getDeviceState(
+        `tamizhAruvi/lamps/lamp${physicalLampId}`,
+      ).then((val) => {
+        if (val !== null) {
+          const isOn = val === "ON";
+          const affectedButtons = LAMP_TO_BUTTONS_MAP[physicalLampId] || [];
+          if (affectedButtons.length > 0) {
+            setLamps((prev) =>
+              prev.map((lamp) =>
+                affectedButtons.includes(lamp.id)
+                  ? { ...lamp, isOn, isPending: false }
+                  : lamp,
+              ),
+            );
+          }
+        }
+      });
     }
 
     // Subscribe to Brightness
@@ -149,42 +208,52 @@ export default function OilLampsScreen() {
     setBrightness(val);
   };
 
-  // Toggle a single lamp
-  const handleLampToggle = async (id: number) => {
+  // Toggle a single lamp button according to mapping
+  const handleLampToggle = async (buttonId: number) => {
     if (!isUIEnabled(isConnected)) return;
 
-    const currentLamp = lamps.find((lamp) => lamp.id === id);
-    const newStatus = !currentLamp?.isOn;
+    const targetLampId = BUTTON_TO_LAMP_MAP[buttonId] ?? buttonId;
+    const affectedButtons = LAMP_TO_BUTTONS_MAP[targetLampId] ?? [buttonId];
+
+    const currentButton = lamps.find((lamp) => lamp.id === buttonId);
+    const newStatus = !currentButton?.isOn;
     const statusText = newStatus ? "ON" : "OFF";
 
-    // Optimistic UI update
+    // Optimistic UI update: sync all buttons controlling this physical lamp
     setLamps((prev) =>
       prev.map((lamp) =>
-        lamp.id === id ? { ...lamp, isOn: newStatus, isPending: true } : lamp,
+        affectedButtons.includes(lamp.id)
+          ? { ...lamp, isOn: newStatus, isPending: true }
+          : lamp,
       ),
     );
 
     try {
-      // Update Firebase
+      // Update Firebase for target physical lamp
       await FirebaseService.setDeviceState(
-        `tamizhAruvi/lamps/lamp${id}`,
+        `tamizhAruvi/lamps/lamp${targetLampId}`,
         statusText,
       );
-      // Update MQTT
-      await publish(MqttTopics.LAMPS.POWER(id), statusText);
+      // Update MQTT topic for target physical lamp
+      await publish(MqttTopics.LAMPS.POWER(targetLampId), statusText);
 
-      // Remove pending
+      // Remove pending status
       setLamps((prev) =>
         prev.map((lamp) =>
-          lamp.id === id ? { ...lamp, isPending: false } : lamp,
+          affectedButtons.includes(lamp.id)
+            ? { ...lamp, isPending: false }
+            : lamp,
         ),
       );
     } catch (error) {
-      console.error(`Failed to toggle lamp ${id}:`, error);
-      // Revert UI
+      console.error(
+        `Failed to toggle physical lamp ${targetLampId} (button ${buttonId}):`,
+        error,
+      );
+      // Revert UI on error
       setLamps((prev) =>
         prev.map((lamp) =>
-          lamp.id === id
+          affectedButtons.includes(lamp.id)
             ? { ...lamp, isOn: !newStatus, isPending: false }
             : lamp,
         ),
@@ -203,14 +272,36 @@ export default function OilLampsScreen() {
 
     try {
       const promises = [];
-      for (let i = 1; i <= 9; i++) {
-        promises.push(
-          FirebaseService.setDeviceState(
-            `tamizhAruvi/lamps/lamp${i}`,
-            statusText,
-          ),
+      if (turnOn) {
+        // Ignite all mapped physical lamps (1, 2, 3, 4, 6, 7, 8, 9)
+        const controlledLampIds = Array.from(
+          new Set(Object.values(BUTTON_TO_LAMP_MAP)),
         );
-        promises.push(publish(MqttTopics.LAMPS.POWER(i), statusText));
+        for (const lampId of controlledLampIds) {
+          promises.push(
+            FirebaseService.setDeviceState(
+              `tamizhAruvi/lamps/lamp${lampId}`,
+              "ON",
+            ),
+          );
+          promises.push(publish(MqttTopics.LAMPS.POWER(lampId), "ON"));
+        }
+        // Ensure unmapped lamp 5 is OFF
+        promises.push(
+          FirebaseService.setDeviceState("tamizhAruvi/lamps/lamp5", "OFF"),
+        );
+        promises.push(publish(MqttTopics.LAMPS.POWER(5), "OFF"));
+      } else {
+        // Extinguish all physical lamps (1 through 9)
+        for (let i = 1; i <= 9; i++) {
+          promises.push(
+            FirebaseService.setDeviceState(
+              `tamizhAruvi/lamps/lamp${i}`,
+              "OFF",
+            ),
+          );
+          promises.push(publish(MqttTopics.LAMPS.POWER(i), "OFF"));
+        }
       }
       await Promise.all(promises);
 

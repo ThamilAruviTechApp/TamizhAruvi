@@ -606,7 +606,7 @@ export default function KingControlScreen() {
           <View style={styles.cardHeaderRow}>
             <View style={styles.titleWithIcon}>
               <FontAwesome name="list-ol" size={16} color={GOLD} />
-              <Text style={styles.cardTitle}>Automated Stage Sequences</Text>
+              <Text style={styles.cardTitle}>Sequences</Text>
             </View>
             <View
               style={[
