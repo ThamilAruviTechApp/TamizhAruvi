@@ -1,4 +1,16 @@
 import blccWs, { BlccWsStatus } from "@/src/services/blccWebSocket";
+import {
+  BLCCConfig,
+  BLCCConfigStorage,
+  CueEvent,
+  Portion,
+  Track,
+  defaultEvents,
+  newEvent,
+  newPortion,
+  sanitizeAudioPath,
+  uid,
+} from "@/src/services/blccConfigStorage";
 import { Theme } from "@/src/utils/theme";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -81,14 +93,9 @@ export const DEFAULT_SEQUENCE: Record<string, string> = {
   STATIC: "BASELINE",
 };
 
-const STORAGE_KEY = "@backdrop_cue_events_v4";
-const SERVER_MODE_STORAGE_KEY = "@backdrop_blcc_server_mode_v1";
-
 // ──────────────────────────────────────────────────────────────
 // Helpers
 // ──────────────────────────────────────────────────────────────
-
-const uid = () => Math.random().toString(36).slice(2, 10);
 
 const mmss = (totalSeconds: number) => {
   const s = Math.max(0, Math.round(totalSeconds || 0));
@@ -177,216 +184,6 @@ export const validateDuration = (
 };
 
 // ──────────────────────────────────────────────────────────────
-// Interfaces
-// ──────────────────────────────────────────────────────────────
-
-interface Portion {
-  id: string;
-  label: string;
-  startTime: number;
-  duration: number;
-  type: string;
-  sequence: string;
-}
-
-interface Track {
-  id: string;
-  name: string;
-  audioPath: string;
-  portions: Portion[];
-}
-
-interface CueEvent {
-  id: string;
-  name: string;
-  portions: Portion[];
-  audioPath?: string;
-  tracks?: Track[];
-  activeTrackId?: string | null;
-}
-
-// ──────────────────────────────────────────────────────────────
-// Factory Functions
-// ──────────────────────────────────────────────────────────────
-
-const newPortion = (startTime = 0): Portion => ({
-  id: uid(),
-  label: "New portion",
-  startTime,
-  duration: 30,
-  type: "MELODY",
-  sequence: DEFAULT_SEQUENCE["MELODY"],
-});
-
-const newEvent = (name: string): CueEvent => ({
-  id: uid(),
-  name,
-  audioPath: "",
-  portions: [newPortion(0)],
-});
-
-// ──────────────────────────────────────────────────────────────
-// Pre-loaded Confirmed Timelines
-// ──────────────────────────────────────────────────────────────
-
-const CONFIRMED_TIMELINE: [number, number, string, string, string][] = [
-  [0, 37, "Dialogue - Opener", "STATIC", "BLACKOUT"],
-  [37, 197, "Vocal + Centroid", "COMBINED", "VOCAL_CENTROID"],
-  [197, 215, "Dialogue", "STATIC", "BLACKOUT"],
-  [215, 313, "Multiband Pairs", "COMBINED", "MULTIBAND"],
-  [313, 331, "Dialogue", "STATIC", "BLACKOUT"],
-  [331, 473, "Dynamics", "COMBINED", "DYNAMICS"],
-  [473, 487, "Dialogue (short)", "STATIC", "EMBER"],
-  [487, 604, "Depth-Pair Sweep", "FAST_BEAT", "DEPTH_SWEEP"],
-  [604, 614, "Dialogue (short)", "STATIC", "EMBER"],
-  [614, 725, "All-Together Pulse", "COMBINED", "ALL_PULSE"],
-  [725, 744, "Dialogue", "STATIC", "BLACKOUT"],
-  [744, 977, "Vocal Spotlight", "COMBINED", "VOCAL"],
-  [977, 988, "Dialogue (short)", "STATIC", "EMBER"],
-  [988, 1094, "Multiband Pairs", "COMBINED", "MULTIBAND"],
-  [1094, 1104, "Dialogue (short)", "STATIC", "EMBER"],
-  [1104, 1264, "Spectral Centroid", "COMBINED", "CENTROID"],
-  [1264, 1287, "Dialogue - Closer", "STATIC", "BLACKOUT"],
-];
-
-const MIDDLE_TIMELINE: [number, number, string, string, string][] = [
-  [0, 130, "Multiband Pairs", "COMBINED", "MULTIBAND"],
-  [130, 240, "Spectral Centroid Sweep", "COMBINED", "CENTROID"],
-  [240, 390, "Dynamics", "COMBINED", "DYNAMICS"],
-  [390, 498, "Building Pairs", "FAST_BEAT", "BUILDING_PAIRS"],
-  [498, 610, "All-Together Phase", "COMBINED", "ALL_PULSE"],
-  [610, 683, "Dynamics", "COMBINED", "DYNAMICS"],
-  [683, 853, "All-Together Pulse", "COMBINED", "ALL_PULSE"],
-];
-
-export const sanitizeAudioPath = (p: string | undefined): string => {
-  if (!p) return "";
-  const norm = p.replace(/\\/g, "/");
-  for (const marker of ["Vocal audio", "Dance audio", "audio", "tracks"]) {
-    const idx = norm.toLowerCase().indexOf(marker.toLowerCase() + "/");
-    if (idx !== -1) {
-      return norm.slice(idx);
-    }
-  }
-  return p;
-};
-
-const VOCAL_TRACKS: [string, string][] = [
-  ["Vocal 01 - Tamizhi", "Vocal audio/01. Tamizhi updated.wav"],
-  [
-    "Vocal 02 - Kabaddi Kabaddi",
-    "Vocal audio/02. Kabaddi-Kabaddi-MassTamilan.org_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  ["Vocal 03 - Pesamale", "Vocal audio/03. Pesamale Kareoke FL Mastered.wav"],
-  [
-    "Vocal 04 - Vazhithunaiye",
-    "Vocal audio/04. Vazhithunaiye_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  [
-    "Vocal 05 - Innum Konjam Neram",
-    "Vocal audio/05. Innum-Konjam-Neram_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  ["Vocal 06 - Oo Aaiye Aiye", "Vocal audio/06. oo aaiye aiye Mastered.wav"],
-  [
-    "Vocal 07 - Rangola",
-    "Vocal audio/07. Rangola_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  [
-    "Vocal 08 - Andangkaka Kondakari",
-    "Vocal audio/08. Anniyan_Andangkaka_Kondakari_-_Lyrical_Video_Vikram__no_vocals_split_by_lalalai.wav",
-  ],
-  [
-    "Vocal 09 - Poraney Poraney",
-    "Vocal audio/09. Poraney-Poraney_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  [
-    "Vocal 10 - Pattampoochi",
-    "Vocal audio/10. Pattampoochi_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  ["Vocal 11 - Uppukaruvaadu", "Vocal audio/11. Uppukaruvaadu updated.wav"],
-  [
-    "Vocal 12 - Kokkarakko",
-    "Vocal audio/12. Kokkarakko_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-  [
-    "Vocal 13 - Otha Sollaala",
-    "Vocal audio/13. Otha-Sollaala_no_vocals_split_by_lalalai.mp3.mpeg.wav",
-  ],
-];
-
-const timelineToPortions = (
-  timeline: [number, number, string, string, string][],
-): Portion[] =>
-  timeline.map(([start, end, label, type, sequence]) => ({
-    id: uid(),
-    label,
-    startTime: start,
-    duration: end - start,
-    type,
-    sequence,
-  }));
-
-const confirmedEvent = (): CueEvent => ({
-  id: uid(),
-  name: "Dance - Main Performance",
-  audioPath: "Dance audio/Last performance track with voicee.mp3.mpeg.wav",
-  portions: timelineToPortions(CONFIRMED_TIMELINE),
-});
-
-const confirmedMiddleEvent = (): CueEvent => ({
-  id: uid(),
-  name: "Dance - Middle Performance",
-  audioPath:
-    "Dance audio/Thamizharuvi middle performance final draft track.mp3.mpeg.wav",
-  portions: timelineToPortions(MIDDLE_TIMELINE),
-});
-
-/**
- * Creates a grouped event with multiple songs (tracks) under one tab.
- * Each track carries its own independently-authored portion timeline.
- */
-const groupedEvent = (
-  name: string,
-  tracksList: [string, string][],
-  defaultSequence = "VOCAL",
-  portionLabel = "Vocal Spotlight - full song",
-): CueEvent => {
-  const makeDefaultPortions = (): Portion[] => [
-    {
-      id: uid(),
-      label: portionLabel,
-      startTime: 0,
-      duration: 99 * 60,
-      type: "MELODY",
-      sequence: defaultSequence,
-    },
-  ];
-  const tracks: Track[] = tracksList.map(([tname, audioPath]) => ({
-    id: uid(),
-    name: tname,
-    audioPath,
-    portions: makeDefaultPortions(),
-  }));
-  return {
-    id: uid(),
-    name,
-    tracks,
-    activeTrackId: tracks[0]?.id || null,
-    audioPath: tracks[0]?.audioPath || "",
-    portions: [], // unused for grouped events — each track carries its own
-  };
-};
-
-const defaultEvents = (): CueEvent[] => [
-  confirmedEvent(),
-  confirmedMiddleEvent(),
-  groupedEvent("Vocal Event 1", VOCAL_TRACKS.slice(0, 7)),
-  groupedEvent("Vocal Event 2", VOCAL_TRACKS.slice(7)),
-  groupedEvent("Drama Event 1", [], "BASELINE", "Drama portion - full track"),
-  groupedEvent("Drama Event 2", [], "BASELINE", "Drama portion - full track"),
-];
-
-// ──────────────────────────────────────────────────────────────
 // Component
 // ──────────────────────────────────────────────────────────────
 
@@ -449,6 +246,12 @@ export default function BlccScreen() {
     "normal" | "stream"
   >("stream");
 
+  // ---- Raw JSON Config & File Modal State ----
+  const [rawJsonModalVisible, setRawJsonModalVisible] = useState(false);
+  const [rawJsonText, setRawJsonText] = useState("");
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
+
   // ---- Refs ----
   const activePortionIdRef = useRef(activePortionId);
   activePortionIdRef.current = activePortionId;
@@ -504,12 +307,13 @@ export default function BlccScreen() {
       setWsStatus(st);
       if (st === "connected") {
         sendCommand({ cmd: "get_mode" }, true);
+        sendCommand({ cmd: "get_config" }, true);
       }
     });
     return () => unsub();
   }, []);
 
-  // Subscribe to WebSocket messages for track loading status & mode changes
+  // Subscribe to WebSocket messages for track loading, mode changes, and config sync
   useEffect(() => {
     const unsub = blccWs.addMessageListener((msg: any) => {
       if (msg.status === "loading") {
@@ -535,44 +339,28 @@ export default function BlccScreen() {
       } else if (msg.status === "mode_changed" && msg.mode) {
         const nextMode = msg.mode === "stream" ? "stream" : "normal";
         setServerMode(nextMode);
-        AsyncStorage.setItem(SERVER_MODE_STORAGE_KEY, nextMode).catch(() => {});
       }
     });
     return () => unsub();
   }, []);
 
-  // Load events and server mode from AsyncStorage
+  // Load persistent JSON configuration on startup
   useEffect(() => {
-    async function loadEvents() {
+    async function loadConfig() {
       try {
-        const [saved, savedMode] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEY),
-          AsyncStorage.getItem(SERVER_MODE_STORAGE_KEY),
-        ]);
-        if (savedMode === "stream" || savedMode === "normal") {
-          setServerMode(savedMode);
-        }
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            // Migrate any old hardcoded paths (e.g. C:\Desktop\Maathu\...) to clean relative subpaths
-            const migrated = parsed.map((e: CueEvent) => ({
-              ...e,
-              audioPath: sanitizeAudioPath(e.audioPath),
-              tracks: e.tracks?.map((t: Track) => ({
-                ...t,
-                audioPath: sanitizeAudioPath(t.audioPath),
-              })),
-            }));
-            setEvents(migrated);
-            setActiveEventId(migrated[0].id);
-          }
+        const config = await BLCCConfigStorage.loadConfig();
+        setEvents(config.events);
+        setServerMode(config.serverMode);
+        if (config.activeEventId) {
+          setActiveEventId(config.activeEventId);
+        } else if (config.events.length > 0) {
+          setActiveEventId(config.events[0].id);
         }
       } catch (e) {
-        console.warn("Failed to load BLCC events:", e);
+        console.warn("Failed to load BLCC config:", e);
       }
     }
-    loadEvents();
+    loadConfig();
   }, []);
 
   // Auto-advance timer
@@ -594,15 +382,103 @@ export default function BlccScreen() {
   }, [autoPlay, showStartTime, JSON.stringify(runningPortions)]);
 
   // ──────────────────────────────────────────────────────────
-  // Save Helper
+  // Save Helper (Persists locally and syncs raw JSON to server)
   // ──────────────────────────────────────────────────────────
 
   const saveEvents = async (newEvs: CueEvent[]) => {
     setEvents(newEvs);
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(newEvs));
+      const updatedConfig: BLCCConfig = {
+        schemaVersion: 1,
+        appName: "ThamizhAruvi_BLCC",
+        lastModified: new Date().toISOString(),
+        serverMode,
+        activeEventId,
+        events: newEvs,
+      };
+      await BLCCConfigStorage.saveConfig(updatedConfig);
     } catch (e) {
       console.warn("Failed to save BLCC events:", e);
+    }
+  };
+
+  // ──────────────────────────────────────────────────────────
+  // Raw JSON File Operations & Recovery Handlers
+  // ──────────────────────────────────────────────────────────
+
+  const handleDownloadConfigFile = async () => {
+    try {
+      const currentConfig: BLCCConfig = {
+        schemaVersion: 1,
+        appName: "ThamizhAruvi_BLCC",
+        lastModified: new Date().toISOString(),
+        serverMode,
+        activeEventId,
+        events,
+      };
+      const res = await BLCCConfigStorage.downloadConfigFile(currentConfig);
+      if (res.success) {
+        Alert.alert("Configuration Saved", res.message);
+      } else {
+        Alert.alert("Save Notice", res.message);
+      }
+    } catch (e: any) {
+      Alert.alert("Error", `Could not save configuration file: ${e?.message || e}`);
+    }
+  };
+
+  const handlePickAndLoadConfigFile = async () => {
+    try {
+      const res = await BLCCConfigStorage.pickAndLoadConfigFile();
+      if (res.valid && res.config) {
+        setEvents(res.config.events);
+        setServerMode(res.config.serverMode);
+        if (res.config.activeEventId) {
+          setActiveEventId(res.config.activeEventId);
+        } else if (res.config.events.length > 0) {
+          setActiveEventId(res.config.events[0].id);
+        }
+        await BLCCConfigStorage.saveConfig(res.config);
+        Alert.alert("State Recovered", "Successfully loaded JSON file and recovered event state!");
+      } else if (res.errors && res.errors.length > 0) {
+        if (res.errors[0] === "No file selected.") return;
+        Alert.alert("Configuration Invalid", res.errors.join("\n"));
+      }
+    } catch (e: any) {
+      Alert.alert("Error", `Could not load JSON file: ${e?.message || e}`);
+    }
+  };
+
+  const handleOpenRawJsonModal = () => {
+    const currentConfig: BLCCConfig = {
+      schemaVersion: 1,
+      appName: "ThamizhAruvi_BLCC",
+      lastModified: new Date().toISOString(),
+      serverMode,
+      activeEventId,
+      events,
+    };
+    setRawJsonText(BLCCConfigStorage.exportRawJSON(currentConfig));
+    setJsonError(null);
+    setIsCopied(false);
+    setRawJsonModalVisible(true);
+  };
+
+  const handleApplyRawJson = async () => {
+    const res = BLCCConfigStorage.importFromRawJSON(rawJsonText);
+    if (res.valid && res.config) {
+      setEvents(res.config.events);
+      setServerMode(res.config.serverMode);
+      if (res.config.activeEventId) {
+        setActiveEventId(res.config.activeEventId);
+      } else if (res.config.events.length > 0) {
+        setActiveEventId(res.config.events[0].id);
+      }
+      await BLCCConfigStorage.saveConfig(res.config);
+      setRawJsonModalVisible(false);
+      Alert.alert("State Recovered", "Applied configuration and recovered all events!");
+    } else {
+      setJsonError(res.errors?.join("\n") || "Invalid JSON structure.");
     }
   };
 
@@ -641,18 +517,34 @@ export default function BlccScreen() {
     setModeConfirmVisible(true);
   };
 
-  const confirmModeSwitch = () => {
+  const confirmModeSwitch = async () => {
     const target = pendingTargetMode;
     setModeConfirmVisible(false);
     if (target === "stream") {
       resetShow();
       sendCommand({ cmd: "stream_mode" }, true);
       setServerMode("stream");
-      AsyncStorage.setItem(SERVER_MODE_STORAGE_KEY, "stream").catch(() => {});
+      const updatedConfig: BLCCConfig = {
+        schemaVersion: 1,
+        appName: "ThamizhAruvi_BLCC",
+        lastModified: new Date().toISOString(),
+        serverMode: "stream",
+        activeEventId,
+        events,
+      };
+      await BLCCConfigStorage.saveConfig(updatedConfig);
     } else {
       sendCommand({ cmd: "normal_mode" }, true);
       setServerMode("normal");
-      AsyncStorage.setItem(SERVER_MODE_STORAGE_KEY, "normal").catch(() => {});
+      const updatedConfig: BLCCConfig = {
+        schemaVersion: 1,
+        appName: "ThamizhAruvi_BLCC",
+        lastModified: new Date().toISOString(),
+        serverMode: "normal",
+        activeEventId,
+        events,
+      };
+      await BLCCConfigStorage.saveConfig(updatedConfig);
     }
   };
 
@@ -774,10 +666,10 @@ export default function BlccScreen() {
         {
           text: "Restore Defaults",
           style: "destructive",
-          onPress: () => {
-            const defs = defaultEvents();
-            saveEvents(defs);
-            setActiveEventId(defs[0].id);
+          onPress: async () => {
+            const defConfig = await BLCCConfigStorage.resetToDefaultConfig();
+            setEvents(defConfig.events);
+            setActiveEventId(defConfig.events[0]?.id || "");
           },
         },
       ],
@@ -1659,6 +1551,31 @@ export default function BlccScreen() {
             <TouchableOpacity style={styles.addEventPill} onPress={addEvent}>
               <FontAwesome name="plus" size={12} color={Theme.colors.primary} />
               <Text style={styles.addEventText}>New Event</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.addEventPill,
+                {
+                  borderColor: Theme.colors.border,
+                  backgroundColor: "rgba(255,255,255,0.05)",
+                  paddingHorizontal: 12,
+                },
+              ]}
+              onPress={handleOpenRawJsonModal}
+            >
+              <FontAwesome
+                name="file-code-o"
+                size={12}
+                color={Theme.colors.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.addEventText,
+                  { color: Theme.colors.textSecondary, marginLeft: 6 },
+                ]}
+              >
+                JSON File
+              </Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
@@ -2560,16 +2477,146 @@ export default function BlccScreen() {
               <Text style={styles.addPortionBtnText}>Add Cue Portion</Text>
             </TouchableOpacity>
 
-            {/* Restore Initial State Defaults */}
+            {/* Raw JSON File & State Recovery Management Card */}
             <View
-              style={{
-                marginTop: 24,
-                marginBottom: 8,
-                alignItems: "center",
-              }}
+              style={[
+                styles.card,
+                {
+                  marginTop: 24,
+                  backgroundColor: Theme.colors.white,
+                  borderColor: Theme.colors.border,
+                  borderWidth: 1,
+                },
+              ]}
             >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  marginBottom: 6,
+                }}
+              >
+                <FontAwesome
+                  name="database"
+                  size={14}
+                  color={Theme.colors.primary}
+                />
+                <Text style={styles.cardSectionTitle}>
+                  State Recovery & JSON File Management
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.autoAdvanceHint,
+                  { marginBottom: 14, lineHeight: 18 },
+                ]}
+              >
+                All events, songs, portion timings, and sequences are saved locally
+                and survive browser or app restarts. You can also save or load raw
+                JSON files to export, restore, or backup state across devices.
+              </Text>
+
+              {/* Action Buttons Row */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginBottom: 12,
+                }}
+              >
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    {
+                      flex: 1,
+                      minWidth: 140,
+                      backgroundColor: Theme.colors.surfaceSecondary,
+                      borderColor: Theme.colors.border,
+                      borderWidth: 1,
+                      paddingVertical: 10,
+                    },
+                  ]}
+                  onPress={handleDownloadConfigFile}
+                >
+                  <FontAwesome
+                    name="download"
+                    size={13}
+                    color={Theme.colors.text}
+                  />
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: Theme.colors.text, fontSize: 12 },
+                    ]}
+                  >
+                    Save JSON File
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    {
+                      flex: 1,
+                      minWidth: 140,
+                      backgroundColor: Theme.colors.surfaceSecondary,
+                      borderColor: Theme.colors.border,
+                      borderWidth: 1,
+                      paddingVertical: 10,
+                    },
+                  ]}
+                  onPress={handlePickAndLoadConfigFile}
+                >
+                  <FontAwesome
+                    name="folder-open"
+                    size={13}
+                    color={Theme.colors.text}
+                  />
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: Theme.colors.text, fontSize: 12 },
+                    ]}
+                  >
+                    Load JSON File
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    {
+                      flex: 1,
+                      minWidth: 140,
+                      backgroundColor: Theme.colors.surfaceSecondary,
+                      borderColor: Theme.colors.border,
+                      borderWidth: 1,
+                      paddingVertical: 10,
+                    },
+                  ]}
+                  onPress={handleOpenRawJsonModal}
+                >
+                  <FontAwesome
+                    name="code"
+                    size={13}
+                    color={Theme.colors.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: Theme.colors.primary, fontSize: 12 },
+                    ]}
+                  >
+                    View / Edit JSON
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Restore Defaults Button */}
               <TouchableOpacity
-                style={styles.restoreDefaultsBtn}
+                style={[styles.restoreDefaultsBtn, { alignSelf: "center", marginTop: 4 }]}
                 onPress={restoreDefaultEvents}
               >
                 <FontAwesome
@@ -2578,12 +2625,9 @@ export default function BlccScreen() {
                   color={Theme.colors.textSecondary}
                 />
                 <Text style={styles.restoreDefaultsBtnText}>
-                  Restore Default Events & Songs
+                  Restore Pre-Loaded Production Defaults
                 </Text>
               </TouchableOpacity>
-              <Text style={[styles.footerSubText, { marginTop: 6 }]}>
-                Resets to original pre-loaded dance timelines & vocal songs
-              </Text>
             </View>
           </View>
         )}
@@ -3030,6 +3074,219 @@ export default function BlccScreen() {
                   {pendingTargetMode === "stream"
                     ? "Yes, Switch to Stream"
                     : "Yes, Switch to Normal"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Raw JSON Configuration & State Recovery Modal */}
+      <Modal
+        visible={rawJsonModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRawJsonModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: "#161b22",
+                borderColor: Theme.colors.border,
+                borderWidth: 1,
+                maxHeight: "85%",
+                maxWidth: 680,
+                width: "95%",
+                alignSelf: "center",
+              },
+            ]}
+          >
+            {/* Header */}
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <FontAwesome name="file-code-o" size={16} color={Theme.colors.primary} />
+                <Text style={[styles.modalTitle, { color: "#fff" }]}>
+                  Raw JSON Configuration & Recovery
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setRawJsonModalVisible(false)}>
+                <FontAwesome name="times" size={18} color={Theme.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text
+              style={{
+                fontSize: 12,
+                color: Theme.colors.textSecondary,
+                marginBottom: 10,
+                lineHeight: 16,
+              }}
+            >
+              Export or import the full stateful configuration (events, tracks, portion timings,
+              and sequences). State is saved locally and survives restarts.
+            </Text>
+
+            {/* Quick Actions Row */}
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 8,
+                marginBottom: 10,
+              }}
+            >
+              <TouchableOpacity
+                style={[
+                  styles.actionBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: Theme.colors.surfaceSecondary,
+                    borderColor: Theme.colors.border,
+                    borderWidth: 1,
+                    paddingVertical: 8,
+                  },
+                ]}
+                onPress={handleDownloadConfigFile}
+              >
+                <FontAwesome name="download" size={12} color={Theme.colors.text} />
+                <Text style={[styles.actionBtnText, { color: Theme.colors.text, fontSize: 11 }]}>
+                  Download .json
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: Theme.colors.surfaceSecondary,
+                    borderColor: Theme.colors.border,
+                    borderWidth: 1,
+                    paddingVertical: 8,
+                  },
+                ]}
+                onPress={handlePickAndLoadConfigFile}
+              >
+                <FontAwesome name="folder-open" size={12} color={Theme.colors.text} />
+                <Text style={[styles.actionBtnText, { color: Theme.colors.text, fontSize: 11 }]}>
+                  Open File
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: Theme.colors.surfaceSecondary,
+                    borderColor: Theme.colors.border,
+                    borderWidth: 1,
+                    paddingVertical: 8,
+                  },
+                ]}
+                onPress={() => {
+                  try {
+                    if (typeof navigator !== "undefined" && navigator.clipboard) {
+                      navigator.clipboard.writeText(rawJsonText);
+                      setIsCopied(true);
+                      setTimeout(() => setIsCopied(false), 2000);
+                    } else {
+                      Alert.alert("Notice", "Select and copy the JSON text below.");
+                    }
+                  } catch {
+                    Alert.alert("Notice", "Select and copy the JSON text below.");
+                  }
+                }}
+              >
+                <FontAwesome
+                  name={isCopied ? "check" : "copy"}
+                  size={12}
+                  color={isCopied ? Theme.colors.success : Theme.colors.text}
+                />
+                <Text
+                  style={[
+                    styles.actionBtnText,
+                    {
+                      color: isCopied ? Theme.colors.success : Theme.colors.text,
+                      fontSize: 11,
+                    },
+                  ]}
+                >
+                  {isCopied ? "Copied!" : "Copy"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Error banner if validation failed */}
+            {jsonError && (
+              <View
+                style={{
+                  backgroundColor: "rgba(248,81,73,0.15)",
+                  borderColor: Theme.colors.error,
+                  borderWidth: 1,
+                  borderRadius: 6,
+                  padding: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <Text style={{ color: Theme.colors.error, fontSize: 11 }}>
+                  ⚠️ {jsonError}
+                </Text>
+              </View>
+            )}
+
+            {/* JSON Code Editor / Viewer */}
+            <TextInput
+              style={{
+                flex: 1,
+                minHeight: 220,
+                maxHeight: 360,
+                backgroundColor: "#0d1117",
+                borderColor: Theme.colors.border,
+                borderWidth: 1,
+                borderRadius: 8,
+                padding: 12,
+                color: "#58a6ff",
+                fontFamily: "monospace",
+                fontSize: 11,
+                textAlignVertical: "top",
+              }}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={rawJsonText}
+              onChangeText={(text) => {
+                setRawJsonText(text);
+                setJsonError(null);
+              }}
+              placeholder="Paste raw JSON here..."
+              placeholderTextColor={Theme.colors.textSecondary}
+            />
+
+            {/* Modal Actions */}
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "flex-end",
+                gap: 10,
+                marginTop: 14,
+              }}
+            >
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setRawJsonModalVisible(false)}
+              >
+                <Text style={styles.modalCancelBtnText}>Close</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.modalConfirmBtn, { backgroundColor: Theme.colors.primary }]}
+                onPress={handleApplyRawJson}
+              >
+                <FontAwesome name="check" size={13} color="#fff" />
+                <Text style={[styles.modalConfirmBtnText, { marginLeft: 6 }]}>
+                  Apply & Recover State
                 </Text>
               </TouchableOpacity>
             </View>
