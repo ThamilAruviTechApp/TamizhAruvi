@@ -1,4 +1,4 @@
-# 🎭 Tamizh Aruvi (தமிழ் அருவி) — IoT Stage Automation & Control Center
+# 🎭 Tamizh Aruvi (தமிழருவி) — IoT Stage Automation & Control Center
 
 [![React Native](https://img.shields.io/badge/React%20Native-Expo%20SDK%2054-blue?style=flat-square&logo=react)](https://reactnative.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
