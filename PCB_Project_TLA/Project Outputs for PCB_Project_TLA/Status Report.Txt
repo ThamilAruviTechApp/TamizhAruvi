@@ -1,0 +1,20 @@
+Output: Gerber Files
+Type  : Gerber
+From  : Variant [[No Variations]] of Project [PCB_Project_TLA.PrjPcb]
+   Generated File[PCB_TLA_Legend_Top.gbr]
+   Generated File[PCB_TLA_Paste_Top.gbr]
+   Generated File[PCB_TLA_Soldermask_Top.gbr]
+   Generated File[PCB_TLA_Copper_Signal_Top.gbr]
+   Generated File[PCB_TLA_Copper_Signal_Bot.gbr]
+   Generated File[PCB_TLA_Soldermask_Bot.gbr]
+   Generated File[PCB_TLA_Paste_Bot.gbr]
+   Generated File[PCB_TLA_Legend_Bot.gbr]
+   Generated File[PCB_TLA_Profile.gbr]
+   Generated File[PCB_TLA.EXTREP]
+   Generated File[PCB_TLA.REP]
+
+
+Files Generated   : 11
+Documents Printed : 0
+
+Finished Output Generation At 13:22:15 On 30/08/2026
