@@ -23,6 +23,7 @@ An integrated IoT and event automation ecosystem built for the **Tamizh Aruvi** 
 - [Mobile App Setup (`Thamizh_Aruvi_App`)](#-mobile-app-setup-thamizh_aruvi_app)
 - [Building the Android APK](#-building-the-android-apk)
 - [ESP32 Firmware Flashing Guide](#-esp32-firmware-flashing-guide)
+- [PCB Project TLA](#-pcb-project-tla)
 - [Repository Structure](#-repository-structure)
 
 ---
@@ -119,6 +120,7 @@ Drives up to 6 synchronized crown nodes supporting individual channel patterns a
 ### 4. Photo Booth & Backstage Lighting
 * **Photo Booth**: Dynamic RGB/warm LED patterns for guest photo capture (`kirus-108lights/photobooth/*`).
 * **Backstage Lighting**: Synchronized background matrix illumination with speed and brightness tuning via `ta25stage/command`.
+* **ESP-NOW Backdrop System**: The `esp32_firmware/Backdrop/ta25(ESP-NOW based)/` folder implements the wireless LED stage network. It follows a master-panel architecture where `src/master/main.cpp` handles Wi-Fi/MQTT and broadcasts commands, while `src/panel/main.cpp` receives those messages over ESP-NOW and drives the LED regions. Shared settings such as the Wi-Fi channel and common config values live in the `include/` and `src/` configuration files.
 
 ---
 
@@ -267,15 +269,26 @@ TamizhAruvi/
 │   └── package.json            # React Native dependencies & scripts
 │
 ├── esp32_firmware/             # ESP32 C++ / Arduino Firmware
+│   ├── Backdrop/               # Wireless LED stage lighting system
 │   ├── launch_motor/           # Curtain Motor, Fog Machine pulse, 3 Stage Spotlights
 │   ├── oil_lamps/              # 9-Lamp Pyramid with individual PWM dimming
-│   └── king_control/           # Crown / King fixtures with 6 patterns & 4 choreographies
+│   └── Photo_booth/            # Photo booth lighting effects
+│   
+├── PCB_Project_TLA/            # PCB design documentation and board files
+│   ├── README.md               # PCB project overview and file map
+│   ├── PCB_Images/             # Board renderings for review
+│   ├── Schematics.pdf          # Schematic export
+│   └── Project Outputs for PCB_Project_TLA/
 │
 ├── server/                     # Lightweight Node.js REST-to-MQTT proxy server
 ├── APK_BUILD_GUIDE.md          # Step-by-step Android APK build guide (EAS CLI)
 ├── REPORT.md                   # Full system architecture report
 └── README.md                   # This documentation file
 ```
+
+## 🧩 PCB Project TLA
+
+ The board package includes the schematic, PCB layout, BOM data, constraints, and generated manufacturing outputs used to review and produce the hardware design.
 
 ---
 
